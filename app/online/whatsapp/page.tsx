@@ -24,11 +24,12 @@
    the browser. Database: supabase/H330_whatsapp_inbox.sql.
 --------------------------------------------------------------------------- */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Search, ArrowLeft, MoreVertical, Paperclip, Send, Smile, X, FileText, Pin, Archive, ArchiveRestore,
   MailWarning, ChevronDown, Info, Loader2, MessageCircle, Clock, Zap, Image as ImageIcon, RefreshCw, Lock, SquarePen, UserPlus, Package,
+  Phone, Settings as SettingsIcon, UserRound,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { usePermissions } from "@/lib/usePermissions";
@@ -39,6 +40,8 @@ import {
 import { Bubble } from "@/components/whatsapp/Bubble";
 import TemplatePicker from "@/components/whatsapp/TemplatePicker";
 import CustomerPanel, { type CustOrder } from "@/components/whatsapp/CustomerPanel";
+import { ProfilePanel, SettingsPanel, NewChatPanel, CallSheet, WALLS } from "@/components/whatsapp/SidePanels";
+import { useWaSettings, useWaTheme, playPing, FONT_PX, type QuickReply } from "@/components/whatsapp/waSettings";
 import "./wa.css";
 
 type Filter = "all" | "unread" | "LM" | "TS" | "archived";
@@ -47,16 +50,7 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "LM", label: "Little Minors" }, { key: "TS", label: "TopShop" }, { key: "archived", label: "Archived" },
 ];
 
-/* Answers staff send again and again. Type "/" in the box to open them. */
-const QUICK = [
-  { k: "confirmed", t: "Shukriya! Aap ka order confirm ho gaya hai. In shaa Allah 2-4 working days mein deliver ho jayega." },
-  { k: "dispatched", t: "Aap ka parcel dispatch ho chuka hai. Rider jald aap se rabta karega." },
-  { k: "tracking", t: "Aap ka parcel courier ke paas hai. Tracking number upar message mein diya gaya hai." },
-  { k: "cancelled", t: "Aap ki request par order cancel kar diya gaya hai. Koi aur madad chahiye to batayein." },
-  { k: "address", t: "Please apna mukammal address aur nearest landmark bhej dein taa ke delivery mein asani ho." },
-  { k: "exchange", t: "Size exchange ke liye parcel receive karne ke 3 din ke andar humein WhatsApp par batayein." },
-  { k: "thanks", t: "Shukriya! Koi aur sawal ho to zaroor batayein. 😊" },
-];
+/* Quick replies live in Settings (waSettings.ts) — type "/" in the box. */
 const EMOJI = ["😊", "😂", "❤️", "👍", "🙏", "👌", "🎉", "😍", "😅", "🙂", "✅", "📦", "🚚", "⏰", "📍", "💯", "🤝", "😔", "🙌", "👋"];
 
 const PAGE = 120;
@@ -90,6 +84,17 @@ type OrderHit = { phone: string; name: string | null; store_code: string; order_
 export default function WhatsAppInbox() {
   const { ready, can } = usePermissions();
   const canReply = ready && can(["hub.whatsapp.reply"]);
+  const canAdmin = ready && can(["hub.whatsapp.admin"]);
+  const [settings, setSettings] = useWaSettings();
+  const dark = useWaTheme(settings.theme);
+  const [panel, setPanel] = useState<null | "profile" | "settings" | "new">(null);
+  const [callFor, setCallFor] = useState<Chat | null>(null);
+  const setRef = useRef(settings);
+  setRef.current = settings;
+  const look = useMemo(() => ({
+    style: { ["--wa-chat-bg" as string]: dark ? WALLS[settings.wall].dark : WALLS[settings.wall].light, ["--wa-font" as string]: FONT_PX[settings.font] + "px" } as React.CSSProperties,
+    plain: !WALLS[settings.wall].doodle,
+  }), [dark, settings.wall, settings.font]);
 
   const [chats, setChats] = useState<Chat[] | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -105,7 +110,6 @@ export default function WhatsAppInbox() {
   const [remote, setRemote] = useState<Chat[]>([]);
   const [hits, setHits] = useState<OrderHit[]>([]);
   const [searching, setSearching] = useState(false);
-  const [newChat, setNewChat] = useState(false);
   const isPhone = useIsPhone();
 
   const chat = useMemo(() => chats?.find((c) => c.phone === sel) ?? null, [chats, sel]);
@@ -157,6 +161,16 @@ export default function WhatsAppInbox() {
       })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "online_wa_messages" }, (p) => {
         const m = p.new as Msg;
+        if (m.dir === "in" && m.kind !== "reaction") {
+          const away = document.visibilityState !== "visible";
+          if (setRef.current.sound && (away || m.phone !== selRef.current)) playPing();
+          if (setRef.current.notify && away && "Notification" in window && Notification.permission === "granted") {
+            try {
+              const n = new Notification(m.phone.replace(/^92/, "0"), { body: m.body ?? `[${m.kind}]`, tag: "wa-" + m.phone, icon: "/icon-192.png" });
+              n.onclick = () => { window.focus(); n.close(); };
+            } catch { /* not allowed here */ }
+          }
+        }
         setMsgs((all) => {
           const cur = all[m.phone];
           if (!cur) return all;
@@ -222,11 +236,20 @@ export default function WhatsAppInbox() {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (tpl) setTpl(false); else if (info) setInfo(false); else if (sel) closeChat();
+      if (tpl) setTpl(false); else if (callFor) setCallFor(null); else if (info) setInfo(false); else if (sel) closeChat();
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [tpl, info, sel]);
+  }, [tpl, info, sel, callFor]);
+
+  /* Ctrl + Alt + N starts a new chat, like WhatsApp Web. */
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.altKey && e.key.toLowerCase() === "n" && canReply) { e.preventDefault(); setPanel("new"); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [canReply]);
 
   /* ── search the whole history, not only the chats loaded on screen, and
         find customers by order number or phone to start a new chat ───── */
@@ -264,7 +287,7 @@ export default function WhatsAppInbox() {
    *  the first template goes out (the database trigger creates the row). */
   const startChat = useCallback((d: { phone: string; name?: string | null; store: string; order_id?: string | null; order_name?: string | null }) => {
     const existing = chats?.find((c) => c.phone === d.phone);
-    setQ(""); setNewChat(false);
+    setQ(""); setPanel(null);
     if (existing) { openChat(d.phone); return; }
     const draft: Chat = {
       phone: d.phone, name: d.name ?? null, store_code: d.store, last_text: null, last_dir: null, last_status: null,
@@ -299,7 +322,7 @@ export default function WhatsAppInbox() {
     archived: chats?.filter((c) => c.archived).length ?? 0,
   }), [chats]);
 
-  const flag = async (phone: string, patch: { p_pinned?: boolean; p_archived?: boolean; p_unread?: boolean }) => {
+  const flag = useCallback(async (phone: string, patch: { p_pinned?: boolean; p_archived?: boolean; p_unread?: boolean }) => {
     setChats((l) => l?.map((c) => c.phone !== phone ? c : {
       ...c,
       pinned: patch.p_pinned ?? c.pinned,
@@ -308,30 +331,45 @@ export default function WhatsAppInbox() {
     }) ?? l);
     const { error } = await supabase!.rpc("hub_wa_chat_flag", { p_phone: phone, ...patch });
     if (error) flash(error.message);
-  };
+  }, [flash]);
+
+  /* One stable handler for every row, so a new message re-draws only the
+     row that changed, not all 600. */
+  const openRef = useRef<(c: Chat) => void>(() => {});
+  openRef.current = (c: Chat) => ((chats ?? []).some((x) => x.phone === c.phone)
+    ? openChat(c.phone)
+    : startChat({ phone: c.phone, name: c.name, store: c.store_code ?? "LM", order_id: c.order_id, order_name: c.order_name }));
+  const openRow = useCallback((c: Chat) => openRef.current(c), []);
+  const knownPhones = useMemo(() => new Set((chats ?? []).map((c) => c.phone)), [chats]);
 
   if (!isSupabaseConfigured) {
     return <div className="p-8 text-center text-sm text-muted">WhatsApp inbox needs the live database.</div>;
   }
 
   return (
-    <div className="wa-root md:h-[100dvh] md:p-3 lg:p-4">
+    <div className="wa-root wa-page min-h-[calc(100dvh-120px)] md:h-[100dvh] md:min-h-0 md:p-3 lg:p-4" style={look.style}>
       <div className="wa-panel relative flex h-full overflow-hidden md:rounded-2xl md:border md:shadow-sm wa-line">
         {/* ── chat list ─────────────────────────────────────────────── */}
-        <section className={`flex w-full flex-col md:w-[360px] md:shrink-0 md:border-r wa-line lg:w-[400px]`}>
-          <div className="wa-panel-2 hidden h-[59px] shrink-0 items-center justify-between px-4 md:flex">
-            <div className="flex items-center gap-2 text-[17px] font-semibold">
-              <MessageCircle size={20} className="wa-green" /> WhatsApp
-              <span className="rounded-full bg-black/5 px-2 text-[11px] font-medium wa-sub dark:bg-white/10">LM · TS</span>
-            </div>
-            <div className="flex items-center gap-1">
+        <section className={`relative flex w-full flex-col md:w-[360px] md:shrink-0 md:border-r wa-line lg:w-[400px]`}>
+          <div className="wa-panel-2 flex h-[56px] shrink-0 items-center justify-between gap-2 px-3 md:h-[59px] md:px-4">
+            <button type="button" onClick={() => setPanel("profile")} className="wa-press flex min-w-0 items-center gap-2.5 text-left" aria-label="Profile" title="Profile">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#dfe5e7] dark:bg-[#374248]"><UserRound size={20} className="wa-sub" /></span>
+              <span className="flex items-center gap-2 text-[17px] font-semibold">
+                <span className="md:hidden">Chats</span><span className="hidden md:inline">WhatsApp</span>
+                <span className="rounded-full bg-black/5 px-2 text-[11px] font-medium wa-sub dark:bg-white/10">LM · TS</span>
+              </span>
+            </button>
+            <div className="flex items-center gap-0.5">
               {canReply && (
-                <button type="button" onClick={() => setNewChat(true)} className="wa-press rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="New chat" title="New chat">
-                  <SquarePen size={18} className="wa-sub" />
+                <button type="button" onClick={() => setPanel("new")} className="wa-press hidden rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10 md:block" aria-label="New chat" title="New chat (Ctrl+Alt+N)">
+                  <SquarePen size={19} className="wa-sub" />
                 </button>
               )}
-              <button type="button" onClick={() => { setChats(null); setMsgs({}); loadChats(); }} className="wa-press rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Refresh">
-                <RefreshCw size={17} className="wa-sub" />
+              <button type="button" onClick={() => { setChats(null); setMsgs({}); loadChats(); }} className="wa-press rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Refresh" title="Refresh">
+                <RefreshCw size={18} className="wa-sub" />
+              </button>
+              <button type="button" onClick={() => setPanel("settings")} className="wa-press rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Settings" title="Settings">
+                <SettingsIcon size={19} className="wa-sub" />
               </button>
             </div>
           </div>
@@ -372,20 +410,22 @@ export default function WhatsAppInbox() {
               </div>
             )}
             {shown.map((c) => (
-              <ChatRow key={c.phone} c={c} on={c.phone === sel}
-                onOpen={() => ((chats ?? []).some((x) => x.phone === c.phone) ? openChat(c.phone) : startChat({ phone: c.phone, name: c.name, store: c.store_code ?? "LM", order_id: c.order_id, order_name: c.order_name }))}
-                onFlag={flag} />
+              <ChatRow key={c.phone} c={c} on={c.phone === sel} onOpen={openRow} onFlag={flag} />
             ))}
             {q.trim().length >= 3 && canReply && (
               <StartList q={q} hits={hits} searching={searching}
                 known={new Set(shown.map((c) => c.phone))} onStart={startChat} />
             )}
           </div>
+
+          {panel === "profile" && <ProfilePanel phone={isPhone} canAdmin={canAdmin} onClose={() => setPanel(null)} />}
+          {panel === "settings" && <SettingsPanel phone={isPhone} s={settings} set={setSettings} onClose={() => setPanel(null)} onProfile={() => setPanel("profile")} />}
+          {panel === "new" && <NewChatPanel phone={isPhone} known={knownPhones} onStart={startChat} onClose={() => setPanel(null)} />}
         </section>
 
         {/* ── conversation ──────────────────────────────────────────── */}
         {chat ? (
-          <ChatShell phone={isPhone}>
+          <ChatShell phone={isPhone} style={look.style}>
             <Conversation
               key={chat.phone}
               chat={chat}
@@ -397,6 +437,10 @@ export default function WhatsAppInbox() {
               onBack={closeChat}
               onInfo={() => setInfo((v) => !v)}
               onTemplate={() => setTpl(true)}
+              onCall={() => setCallFor(chat)}
+              plainWall={look.plain}
+              quick={settings.quick}
+              enterSends={settings.enterSends}
               onOlder={loadOlder}
               onFlag={flag}
               setMsgs={setMsgs}
@@ -427,14 +471,15 @@ export default function WhatsAppInbox() {
           onSent={() => { setTpl(false); flash("Template sent"); }} />
       )}
 
-      {canReply && !chat && (
-        <button type="button" onClick={() => setNewChat(true)} aria-label="New chat"
+      {callFor && <CallSheet phoneNo={callFor.phone} name={displayName(callFor)} onClose={() => setCallFor(null)} onCopied={() => flash("Number copied")} />}
+
+      {canReply && !chat && !panel && (
+        <button type="button" onClick={() => setPanel("new")} aria-label="New chat"
           className="wa-press wa-pop wa-bg-green fixed bottom-[calc(88px+env(safe-area-inset-bottom))] right-4 z-[60] flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg md:hidden">
           <SquarePen size={22} />
         </button>
       )}
 
-      {newChat && <NewChatDialog onClose={() => setNewChat(false)} onStart={startChat} />}
 
       {toast && (
         <div className="wa-up fixed bottom-[calc(90px+env(safe-area-inset-bottom))] left-1/2 z-[95] -translate-x-1/2 rounded-lg bg-[#111b21] px-4 py-2.5 text-[13.5px] text-white shadow-lg md:bottom-8 dark:bg-[#e9edef] dark:text-[#111b21]">
@@ -449,10 +494,10 @@ export default function WhatsAppInbox() {
    Computer: beside the list. Phone: a full-screen layer drawn on <body>,
    with an exact screen height, so the message list is the only thing that
    scrolls and nothing in the page can trap the finger. */
-function ChatShell({ phone, children }: { phone: boolean; children: React.ReactNode }) {
+function ChatShell({ phone, style, children }: { phone: boolean; style: React.CSSProperties; children: React.ReactNode }) {
   if (!phone) return <div className="relative flex min-w-0 flex-1">{children}</div>;
   return createPortal(
-    <div className="wa-root fixed inset-0 z-[70] flex bg-[var(--wa-panel)]" style={{ height: "100dvh" }}>{children}</div>,
+    <div className="wa-root fixed inset-0 z-[70] flex bg-[var(--wa-panel)]" style={{ ...style, height: "100dvh" }}>{children}</div>,
     document.body,
   );
 }
@@ -496,52 +541,16 @@ function StartList({ q, hits, searching, known, onStart }: {
   );
 }
 
-function NewChatDialog({ onClose, onStart }: {
-  onClose: () => void;
-  onStart: (d: { phone: string; store: string }) => void;
-}) {
-  const [num, setNum] = useState("");
-  const [store, setStore] = useState<"LM" | "TS">("LM");
-  const wa = toWa(num);
-  return (
-    <div className="wa-fade wa-root fixed inset-0 z-[85] flex items-end justify-center bg-black/40 md:items-center" onClick={onClose}>
-      <div className="wa-up wa-panel w-full max-w-sm rounded-t-2xl p-5 shadow-2xl md:rounded-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-4 flex items-center gap-2 text-[17px] font-medium"><SquarePen size={18} className="wa-green" /> New chat</div>
-        <label className="mb-1 block text-[12.5px] wa-sub">Customer WhatsApp number</label>
-        <input autoFocus inputMode="tel" value={num} onChange={(e) => setNum(e.target.value)} placeholder="0300 1234567"
-          onKeyDown={(e) => { if (e.key === "Enter" && wa) onStart({ phone: wa, store }); }}
-          className="w-full rounded-lg border wa-line bg-transparent px-3 py-2.5 text-[16px] outline-none focus:border-[#00a884]" />
-        {num && !wa && <div className="mt-1 text-[12px] text-[#ea0038]">Enter a Pakistani mobile number, e.g. 0300 1234567</div>}
-        <label className="mb-1 mt-4 block text-[12.5px] wa-sub">Send from</label>
-        <div className="grid grid-cols-2 gap-2">
-          {(["LM", "TS"] as const).map((st) => (
-            <button key={st} type="button" onClick={() => setStore(st)}
-              className={`wa-press rounded-xl border-2 px-3 py-2.5 text-[14px] font-medium ${store === st ? "border-[#00a884]" : "wa-line"}`}>
-              {STORE[st].name}<div className="text-[11px] font-normal wa-sub">{st === "LM" ? "0301-8481401" : "0307-9542935"}</div>
-            </button>
-          ))}
-        </div>
-        <p className="mt-3 text-[12px] wa-sub">A new chat starts with a template. Free text opens once the customer replies.</p>
-        <div className="mt-4 flex gap-2">
-          <button type="button" onClick={onClose} className="wa-press flex-1 rounded-full border wa-line py-2.5 text-[14px]">Cancel</button>
-          <button type="button" disabled={!wa} onClick={() => wa && onStart({ phone: wa, store })}
-            className="wa-press wa-bg-green flex-1 rounded-full py-2.5 text-[14px] font-medium text-white disabled:opacity-50">Start chat</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /* ── one row in the chat list ────────────────────────────────────────── */
-function ChatRow({ c, on, onOpen, onFlag }: {
-  c: Chat; on: boolean; onOpen: () => void;
+const ChatRow = memo(function ChatRow({ c, on, onOpen, onFlag }: {
+  c: Chat; on: boolean; onOpen: (c: Chat) => void;
   onFlag: (phone: string, p: { p_pinned?: boolean; p_archived?: boolean; p_unread?: boolean }) => void;
 }) {
   const [menu, setMenu] = useState(false);
   const st = c.store_code ? STORE[c.store_code] : null;
   return (
-    <div className="group relative">
-      <button type="button" onClick={onOpen} data-on={on}
+    <div className="wa-cv group relative">
+      <button type="button" onClick={() => onOpen(c)} data-on={on}
         className="wa-row flex w-full items-center gap-3 px-3 text-left">
         <Avatar chat={c} />
         <div className="min-w-0 flex-1 border-b py-3 wa-line">
@@ -586,12 +595,12 @@ function ChatRow({ c, on, onOpen, onFlag }: {
       )}
     </div>
   );
-}
+});
 
 /* ── the open conversation ───────────────────────────────────────────── */
-function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, onBack, onInfo, onTemplate, onOlder, onFlag, setMsgs, flash }: {
+function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, onBack, onInfo, onTemplate, onCall, plainWall, quick, enterSends, onOlder, onFlag, setMsgs, flash }: {
   chat: Chat; msgs: Msg[] | null; hasMore: boolean; loading: boolean; unreadAtOpen: number; canReply: boolean;
-  onBack: () => void; onInfo: () => void; onTemplate: () => void; onOlder: () => Promise<void>;
+  onBack: () => void; onInfo: () => void; onTemplate: () => void; onCall: () => void; plainWall: boolean; quick: QuickReply[]; enterSends: boolean; onOlder: () => Promise<void>;
   onFlag: (phone: string, p: { p_pinned?: boolean; p_archived?: boolean; p_unread?: boolean }) => void;
   setMsgs: React.Dispatch<React.SetStateAction<Record<string, Msg[]>>>;
   flash: (t: string) => void;
@@ -661,12 +670,12 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
     requestAnimationFrame(() => { if (el) el.scrollTop = el.scrollHeight - h; });
   };
 
-  const jump = (waId: string) => {
+  const jump = useCallback((waId: string) => {
     const el = scroller.current?.querySelector(`[data-wa="${CSS.escape(waId)}"]`) as HTMLElement | null;
     if (!el) { flash("That message is further up — load older messages"); return; }
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     el.classList.remove("wa-flash"); void el.offsetWidth; el.classList.add("wa-flash");
-  };
+  }, [flash]);
 
   /* ── sending ─────────────────────────────────────────────────────── */
   const pushPending = (m: Partial<Msg>) => {
@@ -733,6 +742,7 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
             </div>
           </div>
         </button>
+        <button type="button" onClick={onCall} className="wa-press rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Call" title="Call"><Phone size={20} className="wa-sub" /></button>
         <button type="button" onClick={onInfo} className="wa-press hidden rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10 md:block" aria-label="Customer info"><Info size={19} className="wa-sub" /></button>
         <div className="relative">
           <button type="button" onClick={() => setMenu((v) => !v)} className="wa-press rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Menu"><MoreVertical size={20} className="wa-sub" /></button>
@@ -746,7 +756,7 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
                   { l: "Mark as unread", f: () => { onFlag(chat.phone, { p_unread: true }); onBack(); } },
                   { l: chat.archived ? "Unarchive chat" : "Archive chat", f: () => { onFlag(chat.phone, { p_archived: !chat.archived }); onBack(); } },
                   ...(canReply ? [{ l: "Send template", f: onTemplate }] : []),
-                  { l: "Call customer", f: () => { window.location.href = `tel:+${chat.phone}`; } },
+                  { l: "Call customer", f: onCall },
                 ].map(({ l, f }) => (
                   <button key={l} type="button" onClick={() => { setMenu(false); f(); }}
                     className="block w-full px-5 py-2.5 text-left text-[14.5px] hover:bg-[var(--wa-hover)]">{l}</button>
@@ -759,7 +769,7 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
 
       {/* messages */}
       <div className="relative min-h-0 flex-1">
-        <div ref={scroller} onScroll={onScroll} className="wa-wall wa-scroll absolute inset-0 overflow-y-auto pb-3 pt-2">
+        <div ref={scroller} onScroll={onScroll} className={`wa-wall wa-scroll absolute inset-0 overflow-y-auto pb-3 pt-2 ${plainWall ? "wa-wall-plain" : ""}`}>
           {loading && <div className="flex justify-center py-10"><Loader2 className="animate-spin wa-sub" /></div>}
           {hasMore && (
             <div className="flex justify-center py-2">
@@ -816,7 +826,7 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
           <Lock size={13} className="mr-1 inline -translate-y-px" /> You can read chats. Replying needs the WhatsApp reply permission.
         </div>
       ) : open ? (
-        <Composer chat={chat} left={left} replyTo={replyTo} onCancelReply={() => setReplyTo(null)}
+        <Composer chat={chat} left={left} replyTo={replyTo} quickList={quick} enterSends={enterSends} onCancelReply={() => setReplyTo(null)}
           onText={sendText} onFile={sendFile} onTemplate={onTemplate} />
       ) : (
         <div className="wa-panel-2 shrink-0 px-3 py-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
@@ -839,8 +849,8 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
 }
 
 /* ── the box at the bottom ───────────────────────────────────────────── */
-function Composer({ chat, left, replyTo, onCancelReply, onText, onFile, onTemplate }: {
-  chat: Chat; left: number; replyTo: Msg | null; onCancelReply: () => void;
+function Composer({ chat, left, replyTo, quickList, enterSends, onCancelReply, onText, onFile, onTemplate }: {
+  chat: Chat; left: number; replyTo: Msg | null; quickList: QuickReply[]; enterSends: boolean; onCancelReply: () => void;
   onText: (t: string) => void; onFile: (f: File, caption: string) => void; onTemplate: () => void;
 }) {
   const [text, setText] = useState("");
@@ -877,7 +887,7 @@ function Composer({ chat, left, replyTo, onCancelReply, onText, onFile, onTempla
   }, [file]);
 
   const slash = text.startsWith("/") ? text.slice(1).toLowerCase() : null;
-  const quick = slash !== null ? QUICK.filter((x) => x.k.includes(slash) || x.t.toLowerCase().includes(slash)) : [];
+  const quick = slash !== null ? quickList.filter((x) => x.k.includes(slash) || x.t.toLowerCase().includes(slash)) : [];
 
   const submit = () => {
     if (file) { onFile(file, text.trim()); setFile(null); setText(""); return; }
@@ -950,7 +960,7 @@ function Composer({ chat, left, replyTo, onCancelReply, onText, onFile, onTempla
         <div className="wa-input flex min-w-0 flex-1 items-end rounded-lg px-3 py-[9px]">
           <textarea ref={box} rows={1} value={text} onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia("(min-width: 768px)").matches) {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends && window.matchMedia("(min-width: 768px)").matches) {
                 e.preventDefault();
                 if (quick.length === 1) setText(quick[0].t); else submit();
               }
