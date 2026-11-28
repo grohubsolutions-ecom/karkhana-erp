@@ -11,6 +11,8 @@
 //   template  { phone, template, language, params[], preview }
 //   media     { phone, base64, mime, filename, caption? }   image / video / audio / document
 //   read      { phone }               blue ticks on the customer's side
+//   profiles                          each store's real sending number, name, quality and public profile (from Meta)
+//   profile_update { store, about?, description?, email?, address?, websites? }   needs hub.whatsapp.admin
 //
 // WhatsApp only lets a business write freely for 24 hours after the
 // customer's last message. Outside that window only a template can open the
@@ -85,7 +87,8 @@ Deno.serve(async (req) => {
 
   const body = await req.json().catch(() => ({}));
   const action = String(body.action ?? "");
-  const need = action === "templates" || action === "read" ? "hub.whatsapp.view" : "hub.whatsapp.reply";
+  const need = action === "templates" || action === "read" || action === "profiles" ? "hub.whatsapp.view"
+    : action === "profile_update" ? "hub.whatsapp.admin" : "hub.whatsapp.reply";
   const { data: allowed } = await userDb.rpc("has_permission", { p_permission_code: need });
   if (allowed !== true) return json({ ok: false, error: "You don't have permission to do this on WhatsApp." }, 403);
   if (!TOKEN()) return json({ ok: false, error: "WhatsApp token is not set (META_TOKEN)." }, 500);
@@ -115,6 +118,39 @@ Deno.serve(async (req) => {
         };
       });
       return json({ ok: true, templates: list });
+    }
+
+    // ── the numbers we send from, as Meta sees them ──────────────────────
+    if (action === "profiles") {
+      const get = async (path: string) => {
+        const r = await fetch(`${GRAPH}/${path}`, { headers: { Authorization: `Bearer ${TOKEN()}` } });
+        const j = await r.json().catch(() => ({}));
+        return r.ok ? j : { error: j?.error?.message ?? `Meta ${r.status}` };
+      };
+      const out = [];
+      for (const st of ["LM", "TS", "TRZ"]) {
+        const id = env(`META_PHONE_ID_${st}`);
+        if (!id) { out.push({ store: st, phone_id: null, fallback: "LM" }); continue; }
+        const [num, prof] = await Promise.all([
+          get(`${id}?fields=display_phone_number,verified_name,quality_rating,name_status,code_verification_status,messaging_limit_tier,platform_type,status`),
+          get(`${id}/whatsapp_business_profile?fields=about,address,description,email,profile_picture_url,websites,vertical`),
+        ]);
+        out.push({ store: st, phone_id: id, number: num, profile: prof?.data?.[0] ?? prof });
+      }
+      return json({ ok: true, waba: WABA(), profiles: out });
+    }
+
+    if (action === "profile_update") {
+      const st = String(body.store ?? "").toUpperCase();
+      const id = env(`META_PHONE_ID_${st}`);
+      if (!id) return json({ ok: false, error: `no WhatsApp number set for ${st}` }, 400);
+      const upd: Record<string, unknown> = { messaging_product: "whatsapp" };
+      for (const [k, max] of [["about", 139], ["description", 512], ["email", 128], ["address", 256]] as const) {
+        if (typeof body[k] === "string") upd[k] = String(body[k]).trim().slice(0, max);
+      }
+      if (Array.isArray(body.websites)) upd.websites = body.websites.map(String).filter(Boolean).slice(0, 2);
+      await meta(`${id}/whatsapp_business_profile`, upd);
+      return json({ ok: true });
     }
 
     const phone = cleanPhone(body.phone);
