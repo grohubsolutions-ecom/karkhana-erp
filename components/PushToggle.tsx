@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { Bell, BellOff, BellRing, Loader2 } from "lucide-react";
 import { currentState, enablePush, disablePush, type PushState } from "@/lib/push";
 
-export default function PushToggle({ dark }: { dark?: boolean }) {
+export default function PushToggle({ dark, compact }: { dark?: boolean; compact?: boolean }) {
   const [state, setState] = useState<PushState | "loading">("loading");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -30,10 +30,10 @@ export default function PushToggle({ dark }: { dark?: boolean }) {
   }
 
   const label =
-    state === "on" ? "Phone alerts on"
+    state === "on" ? "Alerts on"
     : state === "blocked" ? "Alerts blocked"
-    : state === "not-configured" ? "Alerts coming soon"
-    : "Ring my phone";
+    : state === "not-configured" ? "Alerts starting…"
+    : "Turn on alerts";
   const disabled = busy || state === "blocked" || state === "not-configured";
   const Icon = state === "on" ? BellRing : state === "blocked" ? BellOff : Bell;
 
@@ -48,13 +48,13 @@ export default function PushToggle({ dark }: { dark?: boolean }) {
     <div className="relative">
       <button onClick={toggle} disabled={disabled} aria-label={label}
         title={state === "blocked" ? "Turn notifications back on for this site in your browser settings"
-             : state === "not-configured" ? "Phone alerts are not switched on by the office yet"
-             : state === "on" ? "Tap to stop alerts on this phone" : "Tap to get the bell on this phone"}
+             : state === "not-configured" ? "Alerts switch on by themselves after the first WhatsApp message arrives — try again in a minute"
+             : state === "on" ? "Alerts are on for this device — tap to stop" : "Get a pop-up and ringtone on this phone or computer for new WhatsApp messages and the bell"}
         className={`flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-full border px-2.5 text-[12px] sm:px-3 font-semibold transition disabled:opacity-60 ${
           state === "on" ? onCls : base}`}>
         {busy ? <Loader2 size={14} className="animate-spin" /> : <Icon size={14} />}
         {/* Icon only on a phone: the words pushed the person's name off a 360px screen. */}
-        <span className="hidden whitespace-nowrap sm:inline">{label}</span>
+        {!compact && <span className="hidden whitespace-nowrap sm:inline">{label}</span>}
       </button>
       {err && (
         <p className="absolute right-0 top-full z-10 mt-1 w-56 rounded-xl2 border border-line bg-surface p-2 text-[11.5px] text-danger shadow-card dark:border-white/10 dark:bg-[#201c17]">

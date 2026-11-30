@@ -7,9 +7,10 @@
  * edge function send-push; this file only registers the service worker and
  * saves/drops the subscription through hub_push_subscribe / hub_push_unsubscribe.
  *
- * It needs the VAPID PUBLIC key at build time as NEXT_PUBLIC_VAPID_PUBLIC_KEY.
- * Until that is set, isConfigured() is false and the toggle says so instead of
- * failing — nothing here breaks the app when push is not set up yet.
+ * The VAPID PUBLIC key (30 Nov 2026, H335) comes from the database at run time
+ * through hub_push_public_key() — send-push makes the key pair itself, so no
+ * build setting is needed. NEXT_PUBLIC_VAPID_PUBLIC_KEY still wins if set.
+ * Until a key exists the toggle says so instead of failing.
  */
 import { supabase } from "@/lib/supabase";
 
@@ -24,7 +25,17 @@ export const isSupported = () =>
   typeof window !== "undefined" && "serviceWorker" in navigator &&
   "PushManager" in window && "Notification" in window;
 
-export const isConfigured = () => VAPID.length > 0;
+let runtimeKey: string | null = null;
+async function vapidKey(): Promise<string> {
+  if (VAPID) return VAPID;
+  if (runtimeKey) return runtimeKey;
+  try {
+    const { data } = supabase ? await supabase.rpc("hub_push_public_key") : { data: null };
+    runtimeKey = typeof data === "string" && data.trim() ? data.trim() : null;
+  } catch { runtimeKey = null; }
+  return runtimeKey ?? "";
+}
+export const isConfigured = async () => (await vapidKey()).length > 0;
 
 function urlB64ToUint8Array(b64: string): Uint8Array {
   const pad = "=".repeat((4 - (b64.length % 4)) % 4);
@@ -44,7 +55,7 @@ async function registration(): Promise<ServiceWorkerRegistration> {
 /** What state to show without prompting for anything. */
 export async function currentState(): Promise<PushState> {
   if (!isSupported()) return "unsupported";
-  if (!isConfigured()) return "not-configured";
+  if (!(await isConfigured())) return "not-configured";
   if (Notification.permission === "denied") return "blocked";
   try {
     const reg = await navigator.serviceWorker.getRegistration("/sw.js");
@@ -56,7 +67,8 @@ export async function currentState(): Promise<PushState> {
 /** Ask permission, subscribe, and save it. Returns the new state. */
 export async function enablePush(): Promise<{ state: PushState; error?: string }> {
   if (!isSupported()) return { state: "unsupported" };
-  if (!isConfigured()) return { state: "not-configured" };
+  const key = await vapidKey();
+  if (!key) return { state: "not-configured" };
   let perm = Notification.permission;
   if (perm === "default") perm = await Notification.requestPermission();
   if (perm === "denied") return { state: "blocked" };
@@ -70,7 +82,7 @@ export async function enablePush(): Promise<{ state: PushState; error?: string }
         userVisibleOnly: true,
         /* Uint8Array is a valid applicationServerKey at runtime; the cast is
            only to satisfy the DOM BufferSource typing across TS lib versions. */
-        applicationServerKey: urlB64ToUint8Array(VAPID) as unknown as BufferSource,
+        applicationServerKey: urlB64ToUint8Array(key) as unknown as BufferSource,
       });
     }
     const j = sub.toJSON();

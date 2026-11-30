@@ -1,4 +1,5 @@
 "use client";
+import { useWaUnread } from "@/components/whatsapp/useWaUnread";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -101,6 +102,8 @@ export function HubTopBar() {
 export function HubTabBar() {
   const path = usePathname();
   const { ready, can } = usePermissions();
+  /* 30 Nov 2026: unread WhatsApp chats as a green number on its tab. */
+  const waN = useWaUnread(ready && can(["hub.whatsapp.view", "hub.whatsapp.reply"]));
   if (!ready) return <nav className="hub-tabbar fixed inset-x-0 bottom-0 z-40 h-[calc(60px+env(safe-area-inset-bottom))] border-t border-line bg-surface md:hidden dark:border-white/[0.06] dark:bg-[#201c17]" />;
   const nav = visibleNav(can);
   if (nav.length < 2) return null;
@@ -114,8 +117,11 @@ export function HubTabBar() {
             <Link key={n.label} href={n.href} aria-current={on ? "page" : undefined}
               className={`flex flex-col items-center justify-center gap-1 text-[10.5px] font-semibold leading-none transition active:opacity-60 ${on
                 ? "text-ink dark:text-white" : "text-muted dark:text-[#8a8175]"}`}>
-              <span className={`flex h-7 w-12 items-center justify-center rounded-full transition ${on ? "bg-periwinkle-soft dark:bg-white/[0.12]" : ""}`}>
+              <span className={`relative flex h-7 w-12 items-center justify-center rounded-full transition ${on ? "bg-periwinkle-soft dark:bg-white/[0.12]" : ""}`}>
                 <n.Icon size={19} strokeWidth={on ? 2.4 : 2} />
+                {n.href === "/online/whatsapp" && waN > 0 && (
+                  <span className="absolute -right-0.5 -top-1 min-w-[18px] rounded-full bg-[#25d366] px-1 text-center text-[10px] font-bold leading-[18px] text-white">{waN > 99 ? "99+" : waN}</span>
+                )}
               </span>
               <span className="max-w-full truncate px-0.5">{n.short}</span>
             </Link>

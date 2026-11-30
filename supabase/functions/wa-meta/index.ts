@@ -7,7 +7,9 @@
 //      Pictures, voice notes and documents are copied into the private
 //      wa-media bucket (Meta's own media links expire after a few minutes).
 //   2. Ticks update the status of the message they belong to.
-//   3. Order answers go back to Shopify:
+//   3. (STOPPED 30 Nov 2026 — the owner keeps Karkhana's WhatsApp work out of
+//      Shopify. Answers are only recorded in online_wa_events now.) It used to
+//      send order answers back to Shopify:
 //        tap Confirm      → tag "✅ WA Confirmed"
 //        tap Cancel       → tag "❌ WA Cancelled"
 //        "haan" / "nahi"  → same, typed
@@ -335,19 +337,13 @@ Deno.serve(async (req) => {
           continue;
         }
 
-        try {
-          if (decision === "confirm")      await tagOrder(store, orderId, TAG.confirm);
-          else if (decision === "cancel")  await tagOrder(store, orderId, TAG.cancel);
-          else {
-            await tagOrder(store, orderId, TAG.reply);
-            await appendNote(store, orderId, d.body || `[${d.kind}]`);
-          }
-          await db.from("online_wa_events").insert(log);
-        } catch (e) {
-          await db.from("online_wa_events")
-            .insert({ ...log, error: String((e as Error).message ?? e).slice(0, 500) });
-          console.error(`${store} ${orderId}: ${(e as Error).message}`);
-        }
+        /* 30 Nov 2026 — THE OWNER: "our work has a boundary till WhatsApp in
+           Karkhana, not Shopify". Nothing here writes to Shopify any more: no
+           tags, no order notes. The answer (confirm / cancel / text) is kept
+           in online_wa_events, which is what Karkhana reads.
+           tagOrder() and appendNote() are left below, unused, so the old
+           behaviour can be seen — do not call them again without asking. */
+        await db.from("online_wa_events").insert(log);
       }
     }
   }

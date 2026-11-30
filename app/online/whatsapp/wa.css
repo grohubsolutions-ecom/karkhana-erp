@@ -301,3 +301,28 @@ html.hub .hub-clip a.wa-nano { min-height: 0; }
   }
   .wa-list { padding-bottom: 64px; }
 }
+
+/* new-message pop-ups (30 Nov 2026): a glass banner like WhatsApp's own */
+.wa-pop-card {
+  background: color-mix(in srgb, var(--wa-panel) 92%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(16px) saturate(1.6);
+  box-shadow: 0 16px 40px -14px rgba(11, 20, 26, 0.5), 0 0 0 1px rgba(11, 20, 26, 0.06);
+  animation: wa-drop 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes wa-drop { from { opacity: 0; transform: translateY(-14px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) { .wa-pop-card { animation: none; } }
+
+/* the 24-hour window pill on every chat (30 Nov 2026) */
+.wa-win-green  { color: #008069; background: rgba(0, 168, 132, 0.12); }
+.wa-win-orange { color: #b45309; background: rgba(245, 158, 11, 0.18); }
+.wa-win-red    { color: #c2002e; background: rgba(234, 0, 56, 0.13); }
+.wa-win-closed { color: var(--wa-sub); background: rgba(134, 150, 160, 0.14); }
+.dark .wa-win-green  { color: #06cf9c; background: rgba(6, 207, 156, 0.14); }
+.dark .wa-win-orange { color: #fbbf24; background: rgba(251, 191, 36, 0.16); }
+.dark .wa-win-red    { color: #ff6b8b; background: rgba(255, 107, 139, 0.16); }
+@keyframes wa-win-pulse { 50% { box-shadow: 0 0 0 4px rgba(234, 0, 56, 0.18); } }
+.wa-win-pulse { animation: wa-win-pulse 1.6s ease-in-out infinite; }
+.wa-danger { color: #c2002e; background: rgba(234, 0, 56, 0.09); box-shadow: inset 0 0 0 1px rgba(234, 0, 56, 0.25); }
+.dark .wa-danger { color: #ff8aa3; background: rgba(255, 107, 139, 0.10); }
+@media (prefers-reduced-motion: reduce) { .wa-win-pulse { animation: none; } }

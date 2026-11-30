@@ -25,6 +25,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import MyWork from "@/components/MyWork";
+import { useWaUnread } from "@/components/whatsapp/useWaUnread";
 /* 30 Nov 2026: the WhatsApp inbox inside the portal. Loaded only when the tab
    is opened, so the wage and work tabs stay as quick to open as before. */
 const Inbox = dynamic(() => import("@/components/whatsapp/Inbox"), {
@@ -168,16 +169,7 @@ export default function MyPortal() {
 
   /* Unread WhatsApp chats, for the badge on the WhatsApp tab — checked every
      minute while the portal is open. */
-  const [waUnread, setWaUnread] = useState(0);
-  useEffect(() => {
-    if (!canWa || !supabase) return;
-    let live = true;
-    const tick = () => supabase!.from("online_wa_chats").select("phone", { count: "exact", head: true })
-      .gt("unread", 0).eq("archived", false).then(({ count }) => { if (live) setWaUnread(count ?? 0); });
-    tick();
-    const t = setInterval(tick, 60e3);
-    return () => { live = false; clearInterval(t); };
-  }, [canWa]);
+  const waUnread = useWaUnread(canWa);
 
   /* The portal's sections, in the order they matter to the person. The same
      list draws the tabs on a computer and the bottom bar on a phone. */

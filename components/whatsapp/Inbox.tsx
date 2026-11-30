@@ -35,6 +35,7 @@ import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { useConfirm } from "@/components/ConfirmDialog";
 import VoiceRecorder from "@/components/whatsapp/VoiceRecorder";
 import AttachSheet from "@/components/whatsapp/AttachSheet";
+import PushToggle from "@/components/PushToggle";
 import { usePermissions } from "@/lib/usePermissions";
 import {
   type Chat, type Msg, STORE, Avatar, Ticks, displayName, prettyPhone, listTime, dayLabel, sameDay,
@@ -47,11 +48,39 @@ import { ProfilePanel, SettingsPanel, NewChatPanel, CallSheet, WALLS } from "@/c
 import { useWaSettings, useWaTheme, playPing, FONT_PX, type QuickReply } from "@/components/whatsapp/waSettings";
 import "@/app/online/whatsapp/wa.css";
 
-type Filter = "all" | "unread" | "LM" | "TS" | "archived";
+type Filter = "all" | "unread" | "expiring" | "LM" | "TS" | "archived";
 const FILTERS: { key: Filter; label: string }[] = [
-  { key: "all", label: "All" }, { key: "unread", label: "Unread" },
+  { key: "all", label: "All" }, { key: "unread", label: "Unread" }, { key: "expiring", label: "Reply soon" },
   { key: "LM", label: "Little Minors" }, { key: "TS", label: "TopShop" }, { key: "archived", label: "Archived" },
 ];
+
+/* ── THE 24-HOUR WINDOW, ON EVERY CHAT (30 Nov 2026) ─────────────────────
+   Meta lets a business write freely for 24 hours after the customer's last
+   message; after that only a paid template can restart the chat. Every chat
+   shows the hours left: green while 12 or more, orange under 12, red under
+   5, grey once closed. "Waiting" = the customer wrote last and nobody has
+   answered — those are the ones that must not run out. */
+const H = 3600e3;
+function windowTone(left: number) {
+  return left <= 0 ? "closed" : left < 5 * H ? "red" : left < 12 * H ? "orange" : "green";
+}
+function windowShort(left: number) {
+  if (left <= 0) return "closed";
+  const h = Math.floor(left / H), m = Math.floor((left % H) / 60e3);
+  return h >= 1 ? `${h}h${h < 5 && m ? ` ${m}m` : ""}` : `${m}m`;
+}
+const waiting = (c: Chat) => c.last_dir === "in" && windowLeft(c) > 0 && !c.archived;
+function WindowPill({ c }: { c: Chat }) {
+  const left = windowLeft(c);
+  if (!c.last_in_at) return null;
+  const t = windowTone(left);
+  return (
+    <span title={left > 0 ? `${hoursLeftLabel(left)} to reply freely — after that only a template` : "24-hour window closed — only a template can restart this chat"}
+      className={`wa-win wa-win-${t} ${t === "red" && waiting(c) ? "wa-win-pulse" : ""} inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 text-[10.5px] font-semibold leading-[17px] tabular-nums`}>
+      <Clock size={10} /> {windowShort(left)}
+    </span>
+  );
+}
 
 /* Quick replies live in Settings (waSettings.ts) — type "/" in the box. */
 const EMOJI = ["😊", "😂", "❤️", "👍", "🙏", "👌", "🎉", "😍", "😅", "🙂", "✅", "📦", "🚚", "⏰", "📍", "💯", "🤝", "😔", "🙌", "👋"];
@@ -120,13 +149,21 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
   const [info, setInfo] = useState(false);
   const [tpl, setTpl] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [, tick] = useState(0);
+  const [nowTick, tick] = useState(0);
   const [remote, setRemote] = useState<Chat[]>([]);
   const [hits, setHits] = useState<OrderHit[]>([]);
   const [searching, setSearching] = useState(false);
   const isPhone = useIsPhone();
 
   const chat = useMemo(() => chats?.find((c) => c.phone === sel) ?? null, [chats, sel]);
+  /* 30 Nov 2026: the in-app pop-ups for new messages, and refs the live feed reads. */
+  const [pops, setPops] = useState<{ id: number; phone: string; who: string; text: string; store: string | null }[]>([]);
+  useEffect(() => { if (!pops.length) return; const t = setTimeout(() => setPops((l) => l.slice(0, -1)), 9000); return () => clearTimeout(t); }, [pops]);
+  const chatsRef = useRef<Chat[] | null>(null);
+  chatsRef.current = chats;
+  const openChatRef = useRef<((phone: string) => void) | null>(null);
+  const pushOnRef = useRef(false);
+  useEffect(() => { import("@/lib/push").then((m) => m.currentState()).then((st) => { pushOnRef.current = st === "on"; }).catch(() => null); }, []);
   const selRef = useRef<string | null>(null);
   selRef.current = sel;
 
@@ -175,13 +212,25 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
       })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "online_wa_messages" }, (p) => {
         const m = p.new as Msg;
-        if (m.dir === "in" && m.kind !== "reaction") {
+        /* A customer wrote. Confirm Order taps are read on arrival (H331), so
+           they do not ring. Everything else: the ringtone, an in-app pop-up
+           with the name and number (when that chat is not the one open), and
+           a system pop-up when this tab is in the background — unless this
+           device already gets push alerts, which show their own. */
+        if (m.dir === "in" && m.kind !== "reaction" && !(m.kind === "button" && m.body === "Confirm Order")) {
           const away = document.visibilityState !== "visible";
-          if (setRef.current.sound && (away || m.phone !== selRef.current)) playPing();
-          if (setRef.current.notify && away && "Notification" in window && Notification.permission === "granted") {
+          const other = m.phone !== selRef.current;
+          if (setRef.current.sound && (away || other)) playPing();
+          const c = chatsRef.current?.find((x) => x.phone === m.phone);
+          const who = c?.name?.trim() ? `${c.name.trim()} · ${prettyPhone(m.phone)}` : prettyPhone(m.phone);
+          const text = m.body?.trim() || ({ image: "📷 Photo", audio: "🎤 Voice message", video: "🎥 Video", document: "📄 Document", location: "📍 Location", contacts: "👤 Contact", sticker: "Sticker" } as Record<string, string>)[m.kind] || "New message";
+          if (other || away) {
+            setPops((l) => [{ id: m.id, phone: m.phone, who, text, store: m.store_code }, ...l.filter((x) => x.phone !== m.phone)].slice(0, 3));
+          }
+          if (away && !pushOnRef.current && "Notification" in window && Notification.permission === "granted") {
             try {
-              const n = new Notification(m.phone.replace(/^92/, "0"), { body: m.body ?? `[${m.kind}]`, tag: "wa-" + m.phone, icon: "/icon-192.png" });
-              n.onclick = () => { window.focus(); n.close(); };
+              const n = new Notification(who, { body: text, tag: "wa-" + m.phone, icon: "/icon-192.png" });
+              n.onclick = () => { window.focus(); openChatRef.current?.(m.phone); n.close(); };
             } catch { /* not allowed here */ }
           }
         }
@@ -232,6 +281,19 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
     setMsgs((all) => ({ ...all, [phone]: list }));
     setMore((all) => ({ ...all, [phone]: (data?.length ?? 0) === PAGE }));
   }, [chats, msgs, markRead]);
+  openChatRef.current = openChat;
+
+  /* /online/whatsapp?chat=923001234567 opens that chat — where a tapped
+     phone or desktop alert lands (30 Nov 2026). Once, when the list is in. */
+  const openedFromUrl = useRef(false);
+  useEffect(() => {
+    if (openedFromUrl.current || !chats) return;
+    openedFromUrl.current = true;
+    try {
+      const want = new URLSearchParams(window.location.search).get("chat");
+      if (want && chats.some((c) => c.phone === want)) openChat(want);
+    } catch { /* ignore */ }
+  }, [chats, openChat]);
 
   const loadOlder = useCallback(async () => {
     if (!sel || !supabase) return;
@@ -324,18 +386,46 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
     return pool.filter((c) => {
       if (filter === "archived" ? !c.archived : c.archived) return false;
       if (filter === "unread" && c.unread === 0) return false;
+      if (filter === "expiring" && !(waiting(c) && windowLeft(c) < 12 * H)) return false;
       if ((filter === "LM" || filter === "TS") && c.store_code !== filter) return false;
       if (!s) return true;
       return (c.name ?? "").toLowerCase().includes(s) || (c.order_name ?? "").toLowerCase().includes(s)
         || (digits.length >= 3 && (c.phone.includes(digits) || ("0" + c.phone.slice(2)).includes(digits)))
         || (c.last_text ?? "").toLowerCase().includes(s);
-    });
-  }, [chats, filter, q, remote]);
+    }).sort((a, b) => (filter === "expiring" ? windowLeft(a) - windowLeft(b) : 0));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chats, filter, q, remote, nowTick]);
 
   const counts = useMemo(() => ({
     unread: chats?.filter((c) => c.unread > 0 && !c.archived).length ?? 0,
     archived: chats?.filter((c) => c.archived).length ?? 0,
-  }), [chats]);
+    expiring: chats?.filter((c) => waiting(c) && windowLeft(c) < 12 * H).length ?? 0,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [chats, nowTick]);
+
+  /* RED ZONE: customers waiting on us whose window closes in under 5 hours. */
+  const danger = useMemo(() => (chats ?? []).filter((c) => waiting(c) && windowLeft(c) < 5 * H)
+    .sort((a, b) => windowLeft(a) - windowLeft(b)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [chats, nowTick]);
+  /* When a waiting chat first drops under 5 hours: ring once, pop up, and (in
+     the background) a system notification. Remembered for this browser so
+     the same chat does not ring again after a reload. */
+  useEffect(() => {
+    if (!danger.length) return;
+    let warned: Record<string, string> = {};
+    try { warned = JSON.parse(localStorage.getItem("wa-warned-5h") ?? "{}"); } catch { /* ignore */ }
+    const fresh = danger.filter((c) => warned[c.phone] !== c.last_in_at);
+    if (!fresh.length) return;
+    for (const c of fresh) warned[c.phone] = c.last_in_at ?? "";
+    try { localStorage.setItem("wa-warned-5h", JSON.stringify(warned)); } catch { /* ignore */ }
+    if (setRef.current.sound) playPing();
+    const names = fresh.slice(0, 3).map((c) => displayName(c)).join(", ") + (fresh.length > 3 ? ` +${fresh.length - 3}` : "");
+    setPops((l) => [{ id: -Date.now(), phone: fresh[0].phone, who: `⏳ Reply now — under 5 hours left`, text: `${names}: after the 24 hours Meta only allows a template.`, store: null }, ...l].slice(0, 3));
+    if (document.visibilityState !== "visible" && "Notification" in window && Notification.permission === "granted") {
+      try { new Notification("⏳ WhatsApp: reply now", { body: `${names} — under 5 hours left before Meta closes the chat.`, tag: "wa-expiring", icon: "/icon-192.png" }); } catch { /* ignore */ }
+    }
+  }, [danger]);
 
   const flag = useCallback(async (phone: string, patch: { p_pinned?: boolean; p_archived?: boolean; p_unread?: boolean }) => {
     setChats((l) => l?.map((c) => c.phone !== phone ? c : {
@@ -385,6 +475,8 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
               <button type="button" onClick={() => { setChats(null); setMsgs({}); loadChats(); }} className="wa-press rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Refresh" title="Refresh">
                 <RefreshCw size={18} className="wa-sub" />
               </button>
+              {/* 30 Nov 2026: alerts for this phone / computer, one tap. */}
+              {!embedded && <PushToggle compact />}
               <button type="button" onClick={() => setPanel("settings")} className="wa-press rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Settings" title="Settings">
                 <SettingsIcon size={19} className="wa-sub" />
               </button>
@@ -400,6 +492,14 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
             </div>
           </div>
 
+          {danger.length > 0 && filter !== "expiring" && (
+            <button type="button" onClick={() => setFilter("expiring")}
+              className="wa-danger mx-3 mb-2 flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left text-[12.5px]">
+              <Clock size={15} className="shrink-0" />
+              <span className="min-w-0 flex-1"><b>{danger.length} chat{danger.length > 1 ? "s" : ""}</b> waiting with under 5 hours left — reply before Meta closes {danger.length > 1 ? "them" : "it"}.</span>
+              <span className="shrink-0 font-semibold underline">Show</span>
+            </button>
+          )}
           <div className="wa-list min-h-0 flex-1">
             {!chats && Array.from({ length: 7 }).map((_, i) => (
               <div key={i} className="flex items-center gap-3 px-3 py-3">
@@ -413,7 +513,7 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
               </div>
             )}
             {shown.map((c) => (
-              <ChatRow key={c.phone} c={c} on={c.phone === sel} onOpen={openRow} onFlag={flag} />
+              <ChatRow key={c.phone} c={c} on={c.phone === sel} onOpen={openRow} onFlag={flag} now={nowTick} />
             ))}
             {q.trim().length >= 3 && canReply && (
               <StartList q={q} hits={hits} searching={searching}
@@ -429,12 +529,12 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
             <div className="wa-dock-in flex items-center gap-1 overflow-x-auto rounded-full p-1 [scrollbar-width:none]">
               {FILTERS.map((f) => {
                 const on = filter === f.key;
-                const n = f.key === "unread" ? counts.unread : f.key === "archived" ? counts.archived : 0;
+                const n = f.key === "unread" ? counts.unread : f.key === "archived" ? counts.archived : f.key === "expiring" ? counts.expiring : 0;
                 return (
                   <button key={f.key} type="button" onClick={() => setFilter(f.key)} aria-pressed={on}
                     className={`wa-nano wa-press flex h-8 shrink-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium transition-colors ${on ? "wa-dock-on" : "wa-sub hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"}`}>
-                    {f.key === "LM" ? "LM" : f.key === "TS" ? "TopShop" : f.label}
-                    {n > 0 && <span className={`min-w-[17px] rounded-full px-1 text-center text-[10px] font-bold leading-[17px] ${f.key === "unread" ? "bg-[#25d366] text-white dark:text-[#111b21]" : "bg-black/10 dark:bg-white/15"}`}>{n}</span>}
+                    {f.key === "LM" ? "LM" : f.key === "TS" ? "TS" : f.label}
+                    {n > 0 && <span className={`min-w-[17px] rounded-full px-1 text-center text-[10px] font-bold leading-[17px] ${f.key === "unread" ? "bg-[#25d366] text-white dark:text-[#111b21]" : f.key === "expiring" ? (danger.length ? "bg-[#ea0038] text-white" : "bg-[#f59e0b] text-white") : "bg-black/10 dark:bg-white/15"}`}>{n}</span>}
                   </button>
                 );
               })}
@@ -503,6 +603,28 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
       )}
 
 
+      {/* NEW-MESSAGE POP-UPS — like WhatsApp's own banner: who, which store,
+          what they wrote. Tap to open the chat; they leave on their own. */}
+      {pops.length > 0 && (
+        <div className="wa-pops pointer-events-none fixed left-2 right-2 top-[calc(8px+env(safe-area-inset-top))] z-[96] flex flex-col gap-2 md:left-auto md:right-5 md:top-5 md:w-[360px]">
+          {pops.map((p) => (
+            <button key={p.id} type="button" onClick={() => { setPops((l) => l.filter((x) => x.id !== p.id)); openChat(p.phone); }}
+              className="wa-pop-card pointer-events-auto flex w-full items-start gap-3 rounded-2xl p-3 text-left">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#25d366] text-white"><MessageCircle size={20} /></span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate text-[14px] font-semibold">{p.who}</span>
+                  {p.store && STORE[p.store] && <span className={`shrink-0 rounded px-1.5 text-[10px] font-semibold ${STORE[p.store].tone}`}>{STORE[p.store].short}</span>}
+                </span>
+                <span className="mt-0.5 line-clamp-2 block text-[13px] wa-sub">{p.text}</span>
+              </span>
+              <span role="button" tabIndex={0} aria-label="Dismiss" onClick={(e) => { e.stopPropagation(); setPops((l) => l.filter((x) => x.id !== p.id)); }}
+                className="wa-sub -mr-1 -mt-1 rounded-full p-1 hover:bg-black/5 dark:hover:bg-white/10"><X size={15} /></span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {toast && (
         <div className="wa-up fixed bottom-[calc(140px+env(safe-area-inset-bottom))] left-1/2 z-[95] -translate-x-1/2 rounded-lg bg-[#111b21] px-4 py-2.5 text-[13.5px] text-white shadow-lg md:bottom-8 dark:bg-[#e9edef] dark:text-[#111b21]">
           {toast}
@@ -565,7 +687,7 @@ function StartList({ q, hits, searching, known, onStart }: {
 
 /* ── one row in the chat list ────────────────────────────────────────── */
 const ChatRow = memo(function ChatRow({ c, on, onOpen, onFlag }: {
-  c: Chat; on: boolean; onOpen: (c: Chat) => void;
+  c: Chat; on: boolean; onOpen: (c: Chat) => void; now?: number;
   onFlag: (phone: string, p: { p_pinned?: boolean; p_archived?: boolean; p_unread?: boolean }) => void;
 }) {
   const [menu, setMenu] = useState(false);
@@ -579,6 +701,7 @@ const ChatRow = memo(function ChatRow({ c, on, onOpen, onFlag }: {
           <div className="flex items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate text-[16px]">{displayName(c)}</span>
             <span className={`shrink-0 text-[12px] ${c.unread ? "text-[#1fa855] dark:text-[#06cf9c]" : "wa-sub"}`}>{listTime(c.last_at)}</span>
+            <WindowPill c={c} />
           </div>
           <div className="mt-0.5 flex items-center gap-1.5">
             {c.last_dir === "out" && <Ticks status={c.last_status} className="shrink-0" />}
