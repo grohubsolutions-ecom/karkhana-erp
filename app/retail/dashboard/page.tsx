@@ -373,7 +373,7 @@ const EMPTY_TOTALS: Totals = { perBranch: {}, pay: {} };
 const blankBranch = (): PerBranch => ({ s: 0, mg: 0, q: 0, r: 0, ex: 0, inc: 0 });
 
 export default function RetailDashboard() {
-  const [preset, setPreset] = useState("month");
+  const [preset, setPreset] = useState("30d");
   const [cf, setCf] = useState(""); const [ct, setCt] = useState("");
   const [branch, setBranch] = useState("");
   const { branches } = useBranches();

@@ -313,20 +313,22 @@ const TONE: Record<string, { fill: string; ink: string; line: string }> = {
   Other:  { fill: "F1EFE8", ink: "444441", line: "5F5E5A" },
 };
 
-/* ============================================== ONE PAGE, WHATEVER THE COUNT
-   The owner's rule (30 Sep 2026): the board goes on ONE landscape sheet — ten
-   returns or a hundred. A second page carrying three rows is paper thrown away,
-   and it was happening as soon as one store column passed about 23.
+/* ==================================== ONE PAGE IF READABLE, MORE IF IT MUST BE
+   30 Nov 2026: the earlier rule was "always one page, shrink to fit". With 196
+   pending it drove the order number down to about 6.5pt and Rehman was writing
+   every tracking number by hand next to each entry on the printout — the print
+   had become a form that still needed filling in by hand, which is the opposite
+   of its point. The paper rule bent: readable beats single page.
 
      1. Up to about 30 deep it is the drawing as it always was — one list per
-        store, the # column down the side — with the rows made shorter as the
-        list grows.
+        store, the # column down the side, rows tall and numbers big.
      2. Deeper than that, a long store column splits into two or more lists
-        side by side (newest first: down the first list, then the next) and
-        takes the width the short columns do not need. The print stays large
-        enough to tick with a pencil.
-     3. Only past roughly a thousand returns does it spill onto a second page;
-        no single sheet could be read at that size anyway.
+        side by side and the font shrinks a little — but no further than
+        RH_READABLE (11pt order number). Below that readability goes before
+        page count does.
+     3. If even RH_READABLE can't fit it all on one page, the board spills to
+        a second (and third) page, each one at RH_READABLE. The footer already
+        prints "Page X of Y" per page, so nobody loses the count.
    The PDF and the printout share this arithmetic, so they come out alike. */
 export type BoardFit = {
   rh: number; f: number; fd: number; bs: number;   // row height, order and date font, tick box (points)
@@ -338,7 +340,12 @@ export type BoardFit = {
    room to spare the rows grow tall and the order number goes up to 12pt; only a
    very deep column trades that height back down, and never below ~6.5pt. (It was
    capped at 8.5pt / 17pt even on a near-empty sheet, which is what printed tiny.) */
-const RH_MAX = 26, RH_CLASSIC = 13.5, RH_MIN = 10, SEQ_W = 24;
+/* RH_READABLE is the lowest row height a human can scan fast - 11pt order
+   number, 9pt date, 9.5pt tick box.  Below this the sheet becomes something
+   Rehman has to rewrite by hand, which is what started this fix.  RH_MIN is
+   kept only as a defensive floor when even multi-page can't fit (never fires
+   in practice on an A4 landscape with six store columns). */
+const RH_MAX = 26, RH_CLASSIC = 13.5, RH_READABLE = 17, RH_MIN = 10, SEQ_W = 24;
 const fontFor = (rh: number) => Math.min(12, Math.floor(rh * 0.65 * 4) / 4);
 const dateFont = (f: number) => Math.max(3.5, Math.round(f * 0.82 * 4) / 4);
 const boxFor = (f: number) => Math.max(3.5, Math.round(f * 0.88 * 4) / 4);
@@ -392,12 +399,42 @@ export function fitBoard(cols: { store: string; list: BoardRow[] }[], usable: nu
     const per = Math.floor(rowsH / rh), one = counts.map(() => 1);
     if (depth <= per && fits(one, fontFor(rh), true)) return make(rh, one, true, per);
   }
-  for (let rh = RH_MAX; rh >= RH_MIN - 1e-9; rh -= 0.25) {                // 2. long columns split
+  /* 2. Long columns split into side-by-side lists, but only down to
+        RH_READABLE.  Past that the font is too small to scan and multi-page
+        at a readable size is the better trade.  (Previously this ran to
+        RH_MIN=10pt -> 6.5pt font and the sheet became unusable.) */
+  for (let rh = RH_MAX; rh >= RH_READABLE - 1e-9; rh -= 0.25) {
     const per = Math.floor(rowsH / rh);
     const lanes = counts.map((c) => Math.max(1, Math.ceil(c / per)));
     if (fits(lanes, fontFor(rh), false)) return make(rh, lanes, false, per);
   }
-  const per = Math.floor(rowsH / RH_MIN), lanes = counts.map(() => 1);     // 3. more than a sheet holds
+  /* 3. More than one page can hold at a readable size - spill over, but
+        still pack intelligently: grow the deepest column into more lanes
+        side by side (at the same readable font) until the next lane would
+        not fit horizontally.  Fewer pages, same large print.  Each extra
+        page keeps its own courier/store band and "Page X of Y" footer. */
+  {
+    const rh = RH_READABLE, per = Math.floor(rowsH / rh);
+    const lanes = counts.map(() => 1);
+    if (fits(lanes, fontFor(rh), false)) {
+      for (;;) {
+        let worst = -1, most = 1;
+        counts.forEach((c, i) => {
+          const p = Math.ceil(c / (lanes[i] * per));
+          if (p > most) { most = p; worst = i; }
+        });
+        if (worst < 0) break;
+        lanes[worst]++;
+        if (!fits(lanes, fontFor(rh), false)) { lanes[worst]--; break; }
+      }
+      return make(rh, lanes, false, per);
+    }
+  }
+  /* 4. Defensive floor: even one lane per column at readable size won't fit
+        horizontally (very long labels, or a merged board with many columns).
+        Drop to RH_MIN and do the same widen-the-worst loop; still better than
+        nothing. Not expected to fire on the normal six-column pending sheet. */
+  const per = Math.floor(rowsH / RH_MIN), lanes = counts.map(() => 1);
   for (;;) {
     let worst = -1, most = 1;
     counts.forEach((c, i) => { const p = Math.ceil(c / (lanes[i] * per)); if (p > most) { most = p; worst = i; } });

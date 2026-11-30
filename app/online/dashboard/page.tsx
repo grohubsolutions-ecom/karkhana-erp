@@ -190,7 +190,7 @@ export default function HubDashboard() {
   // normal" — worth having, not worth pushing the rest of the page down.
   const [showMonths, setShowMonths] = useState(false);
   const [store, setStore] = useState("ALL");
-  const [preset, setPreset] = useState("month");
+  const [preset, setPreset] = useState("30d");
   const [cf, setCf] = useState(""); const [ct, setCt] = useState("");
   const [summary, setSummary] = useState<DashSummary | null>(null);
   const [counts, setCounts] = useState<DashCounts | null>(null);
