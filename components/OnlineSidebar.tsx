@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft, LogOut, ShoppingBag, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, LogOut, ShoppingBag, ChevronDown, ChevronLeft, ChevronRight, UserRound } from "lucide-react";
 import HubBell from "@/components/HubBell";
 import { supabase } from "@/lib/supabase";
 import { usePermissions } from "@/lib/usePermissions";
@@ -58,6 +58,13 @@ export default function OnlineSidebar({ open, onClose }: { open: boolean; onClos
             <ChevronLeft size={18} />
           </button>
         </div>
+        {/* MY PAGE ON A COMPUTER TOO (30 Nov 2026). Only the phone's More sheet
+            linked to /me, so staff whose login opens a Hub page (Rehman, once
+            WhatsApp was given to him) had no way to their attendance, pay or
+            returns sheet from a desktop. */}
+        <Link href="/me" className="mx-3 mt-2 flex items-center gap-2 rounded-full bg-panel px-3.5 py-2 text-[13px] font-semibold text-ink transition hover:opacity-90 dark:bg-white/[0.06] dark:text-[#f4f1ea]">
+          <UserRound size={15} /> My Page <span className="ml-auto text-[11px] font-medium text-muted dark:text-[#a89f93]">pay · returns</span>
+        </Link>
         {/* The bell sits with the department name: the first place the eye lands. */}
         <div className="flex items-center gap-2.5 px-5 pb-5 pt-3 lg:pt-4">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-ink text-white dark:bg-white dark:text-[#141414]"><ShoppingBag size={18} /></span>
