@@ -20,7 +20,7 @@ export type Msg = {
   media_path: string | null; media_mime: string | null; media_name: string | null;
   reply_to: string | null; wa_id: string | null; status: string | null; error: string | null;
   order_id: string | null; order_name: string | null; sent_by_name: string | null; at: string;
-  /** H332: hidden from the inbox ("deleted for us") */
+  /** H334: hidden from the inbox ("deleted for us") */
   hidden_at?: string | null;
   /** client-only: a message on its way */
   pending?: boolean; tempId?: string;

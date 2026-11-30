@@ -94,7 +94,7 @@ type Props = {
   reaction?: string | null;
   onReply?: (m: Msg) => void;
   onJump?: (waId: string) => void;
-  /** H332: delete for us (hidden from the inbox) */
+  /** H334: delete for us (hidden from the inbox) */
   onDelete?: (m: Msg) => void;
 };
 
