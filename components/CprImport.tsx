@@ -71,7 +71,8 @@ type Batch = {
   summary?: { gross: number; shipping: number; gst: number;
               wh_income: number; wh_sales: number; net: number;
               upfront_total?: number; reserve_total?: number;
-              upfront_delivered?: number; upfront_returns?: number };
+              upfront_delivered?: number; upfront_returns?: number;
+              adjustment?: number };       // OwnEx "Adjustment(s)", + = deducted
   courier: "PostEx" | "OwnEx";
   problem?: string;                // set when the file contradicts itself
 };
@@ -406,6 +407,11 @@ function parseOwnExInvoice(raw: string): Batch[] {
   const fuelM    = new RegExp(String.raw`Fuel Surcharge\s+\d+\s+(${AMT})`, "i").exec(flat);
   const payRec   = new RegExp(String.raw`Payable\s+(${AMT})\s+Receivable\s+(${AMT})`, "i").exec(flat);
   const grandM   = new RegExp(String.raw`Grand Total\s*Rs\.?\s*(${AMT})\s*Rs\.?\s*(${AMT})\s*Rs\.?\s*(${AMT})`, "i").exec(flat);
+  /* INV-20250033: "Adjustment(s) - 1,500.00" — a lump sum OwnEx takes off (or
+     adds to) the payout. It is in neither Payable nor Receivable, only in the
+     Grand Total, so Payable − Receivable was 553,535 against a Grand Total of
+     552,035 and the whole invoice was refused. The count column reads "-". */
+  const adjM     = new RegExp(String.raw`Adjustment\(s\)\s+(?:-|\d+)\s+(${AMT})`, "i").exec(flat);
 
   /* 4. The rows. */
   const rows: CprRow[] = [];
@@ -464,6 +470,11 @@ function parseOwnExInvoice(raw: string): Batch[] {
   const grand         = grandM ? amt(grandM[3]) : undefined;
   const fuelOnRows    = sumFuel !== 0;
   const fromRows      = n2(rows.reduce((t, r) => t + r.net, 0) - (fuelOnRows ? sumFuel : fuel));
+  const adjStated     = adjM ? Math.abs(amt(adjM[1])) : 0;
+  /* Positive = deducted from the payout. Taken from the invoice's own Grand
+     Total and only accepted when it equals the Adjustment(s) line, so an
+     unexplained gap is still refused. */
+  const adjustment    = (payout !== undefined && grand !== undefined) ? n2(payout + grand) : 0;
 
   const off = (a: number, b: number) => Math.abs(a - b) > 1;
   let problem: string | undefined;
@@ -485,13 +496,14 @@ function parseOwnExInvoice(raw: string): Batch[] {
     problem = `the rows' fuel surcharge totals ${sumFuel}, the invoice says ${fuel}`;
   else if (payout === undefined || grand === undefined)
     problem = "the invoice's payable, receivable or grand total could not be read";
-  else if (off(payout, -grand))
-    problem = `payable less receivable is ${payout}, the grand total says ${-grand}`;
+  else if (off(Math.abs(adjustment), adjStated))
+    problem = `payable less receivable is ${payout}, the grand total says ${-grand}` +
+      (adjStated ? ` — and the invoice's adjustment is ${adjStated}, which does not explain the gap of ${adjustment}` : "");
   else if (shipping !== undefined && off(payout, n2(declaredCod - shipping - fuel)))
     problem = `the invoice carries other charges of ${n2(declaredCod - shipping - fuel - payout)} (adjustment, upfront or pre-delivery) that this import does not record — check the invoice`;
   else if (off(fromRows, payout))
     problem = `the rows come to ${fromRows}, the invoice pays ${payout}`;
-  else if (fuelOnRows && off(sumOwnexNet, grand))
+  else if (fuelOnRows && off(sumOwnexNet, n2(grand + adjustment)))
     problem = `the rows' net totals ${sumOwnexNet}, the grand total says ${grand}`;
   /* November layout: "Payable Details … Total 470,255.00" is COD − shipping, the
      rows' Net Totals added up — one more figure from the invoice to agree with. */
@@ -500,11 +512,13 @@ function parseOwnExInvoice(raw: string): Batch[] {
 
   return [{
     ref, date, rows, courier: "OwnEx", declaredCount,
-    declaredNet: payout,
-    computedNet: fromRows,
+    // What actually reaches the bank: the Grand Total, i.e. after any adjustment.
+    declaredNet: payout !== undefined ? n2(payout - adjustment) : undefined,
+    computedNet: n2(fromRows - adjustment),
     problem,
     summary: (declaredCod !== undefined && shipping !== undefined && payout !== undefined)
-      ? { gross: declaredCod, shipping, gst: fuel, wh_income: 0, wh_sales: 0, net: payout }
+      ? { gross: declaredCod, shipping, gst: fuel, wh_income: 0, wh_sales: 0,
+          net: n2(payout - adjustment), adjustment }
       : undefined,
   }];
 }
