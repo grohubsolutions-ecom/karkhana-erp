@@ -20,7 +20,7 @@
  *   from the browser console.
  */
 import { useCallback, useEffect, useState } from "react";
-import { CalendarDays, HandCoins, Wallet, Loader2, AlertTriangle, LogOut, Eye, EyeOff, Clock } from "lucide-react";
+import { CalendarDays, HandCoins, Wallet, Loader2, AlertTriangle, LogOut, Eye, EyeOff, Clock, MessageCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import MyWork from "@/components/MyWork";
@@ -110,7 +110,7 @@ export default function MyPortal() {
      without them is exactly the portal it was before.
      Both are asked before the portal is shown, so it opens on the right tab
      rather than flicking from My work to the desk a moment later. */
-  const [perms, setPerms] = useState<{ returns: boolean; rescue: boolean } | null>(null);
+  const [perms, setPerms] = useState<{ returns: boolean; rescue: boolean; wa?: boolean } | null>(null);
   const canReturns = perms?.returns === true;
   const canRescue = perms?.rescue === true;
   /* How many parcels are waiting on the desk — shown on its tab, so it is
@@ -140,7 +140,9 @@ export default function MyPortal() {
     Promise.all([
       supabase.rpc("has_permission", { p_permission_code: "returns.print" }),
       supabase.rpc("has_permission", { p_permission_code: "returns.rescue" }),
-    ]).then(([p, r]) => setPerms({ returns: p.data === true, rescue: r.data === true }))
+      /* 30 Nov 2026: WhatsApp inbox, for whoever answers customers (Rehman). */
+      supabase.rpc("has_permission", { p_permission_code: "hub.whatsapp.view" }),
+    ]).then(([p, r, w]) => setPerms({ returns: p.data === true, rescue: r.data === true, wa: w.data === true }))
       .catch(() => setPerms({ returns: false, rescue: false }));
   }, []);
   const shown = tab ?? (canRescue ? "attempt" : "work");
@@ -365,6 +367,15 @@ export default function MyPortal() {
                 : label}
             </button>
           ))}
+          {/* WhatsApp is a page of its own (three columns, live), so this tab
+              opens it rather than squeezing it in here. Its sidebar and the
+              phone's More sheet both lead back to My Page. */}
+          {perms?.wa && (
+            <button type="button" onClick={() => router.push("/online/whatsapp")}
+              className="flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 truncate rounded-full px-3 text-[13.5px] font-semibold text-[#008069] transition hover:opacity-80 dark:text-[#06cf9c] sm:h-auto sm:flex-none sm:whitespace-nowrap sm:px-5 sm:py-2 sm:text-[13px]">
+              <MessageCircle size={15} /> WhatsApp
+            </button>
+          )}
         </div>
 
         {shown === "work" && <MyWork />}

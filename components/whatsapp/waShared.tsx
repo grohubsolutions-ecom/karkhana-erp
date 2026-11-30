@@ -20,6 +20,8 @@ export type Msg = {
   media_path: string | null; media_mime: string | null; media_name: string | null;
   reply_to: string | null; wa_id: string | null; status: string | null; error: string | null;
   order_id: string | null; order_name: string | null; sent_by_name: string | null; at: string;
+  /** H334: hidden from the inbox ("deleted for us") */
+  hidden_at?: string | null;
   /** client-only: a message on its way */
   pending?: boolean; tempId?: string;
 };
@@ -146,6 +148,56 @@ export async function mediaUrl(path: string): Promise<string | null> {
   if (!data?.signedUrl) return null;
   signed.set(path, { url: data.signedUrl, until: Date.now() + 55 * 60e3 });
   return data.signedUrl;
+}
+
+/** COPY THAT WORKS EVERYWHERE (30 Nov 2026).
+ *  navigator.clipboard is missing on some Android browsers and inside
+ *  in-app webviews, so the old copy button silently did nothing there. Falls
+ *  back to the old select-and-copy trick. Resolves true when it worked. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+  } catch { /* fall through */ }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;top:-1000px;opacity:0";
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch { return false; }
+}
+
+/** DOWNLOAD THAT ACTUALLY DOWNLOADS (30 Nov 2026).
+ *  The picture and document links pointed at the storage domain with a
+ *  `download` attribute — which browsers ignore for another domain, so the
+ *  file opened (or nothing happened on a phone) instead of saving. Storage is
+ *  asked for a link that carries "save as <name>" itself. */
+export async function downloadMedia(path: string, name?: string | null): Promise<boolean> {
+  if (!supabase) return false;
+  const file = (name && name.trim()) || path.split("/").pop() || "whatsapp-file";
+  /* 1) Fetch the bytes and save them from this page's own origin — a blob link
+        with `download` is obeyed by every browser, so the file saves instead
+        of opening. */
+  try {
+    const { data: blob } = await supabase.storage.from("wa-media").download(path);
+    if (blob) {
+      const u = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = u; a.download = file;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 30e3);
+      return true;
+    }
+  } catch { /* fall through to the server-side "save as" link */ }
+  /* 2) Fallback: a signed link that tells the browser "attachment; filename=…". */
+  const { data } = await supabase.storage.from("wa-media").createSignedUrl(path, 600, { download: file });
+  if (!data?.signedUrl) return false;
+  const a = document.createElement("a");
+  a.href = data.signedUrl; a.rel = "noopener";
+  document.body.appendChild(a); a.click(); a.remove();
+  return true;
 }
 
 /** Text with links made clickable and *bold* / _italic_ as WhatsApp shows them. */

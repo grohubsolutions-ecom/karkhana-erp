@@ -24,12 +24,16 @@
    the browser. Database: supabase/H330_whatsapp_inbox.sql.
 --------------------------------------------------------------------------- */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Search, ArrowLeft, MoreVertical, Paperclip, Send, Smile, X, FileText, Pin, Archive, ArchiveRestore,
-  MailWarning, ChevronDown, Info, Loader2, MessageCircle, Clock, Zap, Image as ImageIcon, RefreshCw, Lock,
+  MailWarning, ChevronDown, Info, Loader2, MessageCircle, Clock, Zap, Image as ImageIcon, RefreshCw, Lock, SquarePen, UserPlus, Package,
+  Phone, Settings as SettingsIcon, UserRound, Mic,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import { useConfirm } from "@/components/ConfirmDialog";
+import VoiceRecorder from "@/components/whatsapp/VoiceRecorder";
 import { usePermissions } from "@/lib/usePermissions";
 import {
   type Chat, type Msg, STORE, Avatar, Ticks, displayName, prettyPhone, listTime, dayLabel, sameDay,
@@ -38,6 +42,8 @@ import {
 import { Bubble } from "@/components/whatsapp/Bubble";
 import TemplatePicker from "@/components/whatsapp/TemplatePicker";
 import CustomerPanel, { type CustOrder } from "@/components/whatsapp/CustomerPanel";
+import { ProfilePanel, SettingsPanel, NewChatPanel, CallSheet, WALLS } from "@/components/whatsapp/SidePanels";
+import { useWaSettings, useWaTheme, playPing, FONT_PX, type QuickReply } from "@/components/whatsapp/waSettings";
 import "./wa.css";
 
 type Filter = "all" | "unread" | "LM" | "TS" | "archived";
@@ -46,23 +52,60 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "LM", label: "Little Minors" }, { key: "TS", label: "TopShop" }, { key: "archived", label: "Archived" },
 ];
 
-/* Answers staff send again and again. Type "/" in the box to open them. */
-const QUICK = [
-  { k: "confirmed", t: "Shukriya! Aap ka order confirm ho gaya hai. In shaa Allah 2-4 working days mein deliver ho jayega." },
-  { k: "dispatched", t: "Aap ka parcel dispatch ho chuka hai. Rider jald aap se rabta karega." },
-  { k: "tracking", t: "Aap ka parcel courier ke paas hai. Tracking number upar message mein diya gaya hai." },
-  { k: "cancelled", t: "Aap ki request par order cancel kar diya gaya hai. Koi aur madad chahiye to batayein." },
-  { k: "address", t: "Please apna mukammal address aur nearest landmark bhej dein taa ke delivery mein asani ho." },
-  { k: "exchange", t: "Size exchange ke liye parcel receive karne ke 3 din ke andar humein WhatsApp par batayein." },
-  { k: "thanks", t: "Shukriya! Koi aur sawal ho to zaroor batayein. 😊" },
-];
+/* Quick replies live in Settings (waSettings.ts) — type "/" in the box. */
 const EMOJI = ["😊", "😂", "❤️", "👍", "🙏", "👌", "🎉", "😍", "😅", "🙂", "✅", "📦", "🚚", "⏰", "📍", "💯", "🤝", "😔", "🙌", "👋"];
 
 const PAGE = 120;
 
+/* "5 min ago", "3 h ago", "yesterday 9:14 pm", "12 Nov" */
+function lastWrote(iso: string) {
+  const ms = Date.now() - new Date(iso).getTime();
+  if (ms < 60e3) return "just now";
+  if (ms < 3600e3) return `${Math.floor(ms / 60e3)} min ago`;
+  if (ms < 24 * 3600e3) return `${Math.floor(ms / 3600e3)} h ago`;
+  return listTime(iso).toLowerCase() === "yesterday" ? "yesterday" : `on ${listTime(iso)}`;
+}
+
+/* Phone width — the open chat is drawn straight onto <body> there, so no
+   page wrapper (animation, clipping, the page's own scroll) can stop it
+   from scrolling. */
+function useIsPhone() {
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767.98px)");
+    const on = () => setPhone(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return phone;
+}
+
+/** 03001234567 / +92 300 1234567 → 923001234567, else null */
+function toWa(input: string) {
+  let d = input.replace(/\D/g, "");
+  if (d.startsWith("0092")) d = d.slice(2);
+  if (d.startsWith("0")) d = "92" + d.slice(1);
+  if (d.startsWith("3") && d.length === 10) d = "92" + d;
+  return /^92\d{10}$/.test(d) ? d : null;
+}
+
+type OrderHit = { phone: string; name: string | null; store_code: string; order_number: string; order_id: string | null; amount: number | null };
+
 export default function WhatsAppInbox() {
   const { ready, can } = usePermissions();
   const canReply = ready && can(["hub.whatsapp.reply"]);
+  const canAdmin = ready && can(["hub.whatsapp.admin"]);
+  const [settings, setSettings] = useWaSettings();
+  const dark = useWaTheme(settings.theme);
+  const [panel, setPanel] = useState<null | "profile" | "settings" | "new">(null);
+  const [callFor, setCallFor] = useState<Chat | null>(null);
+  const setRef = useRef(settings);
+  setRef.current = settings;
+  const look = useMemo(() => ({
+    style: { ["--wa-chat-bg" as string]: dark ? WALLS[settings.wall].dark : WALLS[settings.wall].light, ["--wa-font" as string]: FONT_PX[settings.font] + "px" } as React.CSSProperties,
+    plain: !WALLS[settings.wall].doodle,
+  }), [dark, settings.wall, settings.font]);
 
   const [chats, setChats] = useState<Chat[] | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -75,6 +118,10 @@ export default function WhatsAppInbox() {
   const [tpl, setTpl] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [, tick] = useState(0);
+  const [remote, setRemote] = useState<Chat[]>([]);
+  const [hits, setHits] = useState<OrderHit[]>([]);
+  const [searching, setSearching] = useState(false);
+  const isPhone = useIsPhone();
 
   const chat = useMemo(() => chats?.find((c) => c.phone === sel) ?? null, [chats, sel]);
   const selRef = useRef<string | null>(null);
@@ -125,6 +172,16 @@ export default function WhatsAppInbox() {
       })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "online_wa_messages" }, (p) => {
         const m = p.new as Msg;
+        if (m.dir === "in" && m.kind !== "reaction") {
+          const away = document.visibilityState !== "visible";
+          if (setRef.current.sound && (away || m.phone !== selRef.current)) playPing();
+          if (setRef.current.notify && away && "Notification" in window && Notification.permission === "granted") {
+            try {
+              const n = new Notification(m.phone.replace(/^92/, "0"), { body: m.body ?? `[${m.kind}]`, tag: "wa-" + m.phone, icon: "/icon-192.png" });
+              n.onclick = () => { window.focus(); n.close(); };
+            } catch { /* not allowed here */ }
+          }
+        }
         setMsgs((all) => {
           const cur = all[m.phone];
           if (!cur) return all;
@@ -140,6 +197,7 @@ export default function WhatsAppInbox() {
         setMsgs((all) => {
           const cur = all[m.phone];
           if (!cur) return all;
+          if (m.hidden_at) return { ...all, [m.phone]: cur.filter((x) => x.id !== m.id) };
           return { ...all, [m.phone]: cur.map((x) => (x.id === m.id ? { ...x, ...m } : x)) };
         });
       })
@@ -165,7 +223,7 @@ export default function WhatsAppInbox() {
     if (msgs[phone] || !supabase) return;
     setLoadingMsgs(true);
     const { data } = await supabase.from("online_wa_messages").select("*").eq("phone", phone)
-      .order("at", { ascending: false }).limit(PAGE);
+      .is("hidden_at", null).order("at", { ascending: false }).limit(PAGE);
     setLoadingMsgs(false);
     const list = ((data ?? []) as Msg[]).reverse();
     setMsgs((all) => ({ ...all, [phone]: list }));
@@ -178,7 +236,7 @@ export default function WhatsAppInbox() {
     const oldest = cur[0]?.at;
     if (!oldest) return;
     const { data } = await supabase.from("online_wa_messages").select("*").eq("phone", sel)
-      .lt("at", oldest).order("at", { ascending: false }).limit(PAGE);
+      .is("hidden_at", null).lt("at", oldest).order("at", { ascending: false }).limit(PAGE);
     const older = ((data ?? []) as Msg[]).reverse();
     setMsgs((all) => ({ ...all, [sel]: [...older, ...(all[sel] ?? [])] }));
     setMore((all) => ({ ...all, [sel]: (data?.length ?? 0) === PAGE }));
@@ -190,17 +248,77 @@ export default function WhatsAppInbox() {
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (tpl) setTpl(false); else if (info) setInfo(false); else if (sel) closeChat();
+      if (tpl) setTpl(false); else if (callFor) setCallFor(null); else if (info) setInfo(false); else if (sel) closeChat();
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [tpl, info, sel]);
+  }, [tpl, info, sel, callFor]);
+
+  /* Ctrl + Alt + N starts a new chat, like WhatsApp Web. */
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.altKey && e.key.toLowerCase() === "n" && canReply) { e.preventDefault(); setPanel("new"); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [canReply]);
+
+  /* ── search the whole history, not only the chats loaded on screen, and
+        find customers by order number or phone to start a new chat ───── */
+  useEffect(() => {
+    const term = q.trim();
+    if (!supabase || term.length < 3) { setRemote([]); setHits([]); setSearching(false); return; }
+    setSearching(true);
+    const t = setTimeout(async () => {
+      const digits = term.replace(/\D/g, "");
+      const tail = digits.length >= 4 ? digits.replace(/^0+/, "").replace(/^92/, "") : "";
+      const safe = term.replace(/[%,()]/g, " ");
+      const ors = [`name.ilike.%${safe}%`, `order_name.ilike.%${safe}%`];
+      if (tail) ors.push(`phone.ilike.%${tail}%`);
+      const [c, o] = await Promise.all([
+        supabase!.from("online_wa_chats").select("*").or(ors.join(",")).order("last_at", { ascending: false, nullsFirst: false }).limit(40),
+        supabase!.from("online_orders").select("store_code, order_number, shopify_order_id, customer_name, phone, phone_e164, amount, created_at")
+          .in("store_code", ["LM", "TS", "TRZ"])
+          .or([`order_number.ilike.%${safe.replace(/^#/, "")}%`, `customer_name.ilike.%${safe}%`, ...(tail ? [`phone.ilike.%${tail}%`, `phone_e164.ilike.%${tail}%`] : [])].join(","))
+          .order("created_at", { ascending: false }).limit(15),
+      ]);
+      setRemote((c.data ?? []) as Chat[]);
+      const seen = new Set<string>();
+      setHits(((o.data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+        phone: toWa(String(r.phone_e164 ?? r.phone ?? "")) ?? "",
+        name: (r.customer_name as string) ?? null, store_code: String(r.store_code),
+        order_number: String(r.order_number), order_id: r.shopify_order_id ? String(r.shopify_order_id) : null,
+        amount: (r.amount as number) ?? null,
+      })).filter((h) => h.phone && !seen.has(h.store_code + h.order_number) && (seen.add(h.store_code + h.order_number), true)));
+      setSearching(false);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  /** Open a chat that may not exist yet. It becomes a real chat the moment
+   *  the first template goes out (the database trigger creates the row). */
+  const startChat = useCallback((d: { phone: string; name?: string | null; store: string; order_id?: string | null; order_name?: string | null }) => {
+    const existing = chats?.find((c) => c.phone === d.phone);
+    setQ(""); setPanel(null);
+    if (existing) { openChat(d.phone); return; }
+    const draft: Chat = {
+      phone: d.phone, name: d.name ?? null, store_code: d.store, last_text: null, last_dir: null, last_status: null,
+      last_at: null, last_in_at: null, unread: 0, pinned: false, archived: false,
+      order_id: d.order_id ?? null, order_name: d.order_name ?? null,
+    };
+    setChats((l) => [draft, ...(l ?? [])]);
+    setMsgs((all) => ({ ...all, [d.phone]: all[d.phone] ?? [] }));
+    setUnreadAtOpen(0);
+    setSel(d.phone);
+  }, [chats, openChat]);
 
   /* ── list filtering ─────────────────────────────────────────────────── */
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
     const digits = s.replace(/\D/g, "");
-    return (chats ?? []).filter((c) => {
+    const pool = [...(chats ?? [])];
+    for (const r of remote) if (!pool.some((c) => c.phone === r.phone)) pool.push(r);
+    return pool.filter((c) => {
       if (filter === "archived" ? !c.archived : c.archived) return false;
       if (filter === "unread" && c.unread === 0) return false;
       if ((filter === "LM" || filter === "TS") && c.store_code !== filter) return false;
@@ -209,14 +327,14 @@ export default function WhatsAppInbox() {
         || (digits.length >= 3 && (c.phone.includes(digits) || ("0" + c.phone.slice(2)).includes(digits)))
         || (c.last_text ?? "").toLowerCase().includes(s);
     });
-  }, [chats, filter, q]);
+  }, [chats, filter, q, remote]);
 
   const counts = useMemo(() => ({
     unread: chats?.filter((c) => c.unread > 0 && !c.archived).length ?? 0,
     archived: chats?.filter((c) => c.archived).length ?? 0,
   }), [chats]);
 
-  const flag = async (phone: string, patch: { p_pinned?: boolean; p_archived?: boolean; p_unread?: boolean }) => {
+  const flag = useCallback(async (phone: string, patch: { p_pinned?: boolean; p_archived?: boolean; p_unread?: boolean }) => {
     setChats((l) => l?.map((c) => c.phone !== phone ? c : {
       ...c,
       pinned: patch.p_pinned ?? c.pinned,
@@ -225,51 +343,59 @@ export default function WhatsAppInbox() {
     }) ?? l);
     const { error } = await supabase!.rpc("hub_wa_chat_flag", { p_phone: phone, ...patch });
     if (error) flash(error.message);
-  };
+  }, [flash]);
+
+  /* One stable handler for every row, so a new message re-draws only the
+     row that changed, not all 600. */
+  const openRef = useRef<(c: Chat) => void>(() => {});
+  openRef.current = (c: Chat) => ((chats ?? []).some((x) => x.phone === c.phone)
+    ? openChat(c.phone)
+    : startChat({ phone: c.phone, name: c.name, store: c.store_code ?? "LM", order_id: c.order_id, order_name: c.order_name }));
+  const openRow = useCallback((c: Chat) => openRef.current(c), []);
+  const knownPhones = useMemo(() => new Set((chats ?? []).map((c) => c.phone)), [chats]);
 
   if (!isSupabaseConfigured) {
     return <div className="p-8 text-center text-sm text-muted">WhatsApp inbox needs the live database.</div>;
   }
 
   return (
-    <div className="wa-root md:h-[100dvh] md:p-3 lg:p-4">
+    <div className="wa-root wa-page min-h-[calc(100dvh-120px)] md:h-[100dvh] md:min-h-0 md:p-3 lg:p-4" style={look.style}>
       <div className="wa-panel relative flex h-full overflow-hidden md:rounded-2xl md:border md:shadow-sm wa-line">
         {/* ── chat list ─────────────────────────────────────────────── */}
-        <section className={`flex w-full flex-col md:w-[360px] md:shrink-0 md:border-r wa-line lg:w-[400px]`}>
-          <div className="wa-panel-2 hidden h-[59px] shrink-0 items-center justify-between px-4 md:flex">
-            <div className="flex items-center gap-2 text-[17px] font-semibold">
-              <MessageCircle size={20} className="wa-green" /> WhatsApp
-              <span className="rounded-full bg-black/5 px-2 text-[11px] font-medium wa-sub dark:bg-white/10">LM · TS</span>
-            </div>
-            <button type="button" onClick={() => { setChats(null); setMsgs({}); loadChats(); }} className="wa-press rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Refresh">
-              <RefreshCw size={17} className="wa-sub" />
+        <section className={`relative flex w-full flex-col md:w-[360px] md:shrink-0 md:border-r wa-line lg:w-[400px]`}>
+          <div className="wa-panel-2 flex h-[56px] shrink-0 items-center justify-between gap-2 px-3 md:h-[59px] md:px-4">
+            <button type="button" onClick={() => setPanel("profile")} className="wa-press flex min-w-0 items-center gap-2.5 text-left" aria-label="Profile" title="Profile">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#dfe5e7] dark:bg-[#374248]"><UserRound size={20} className="wa-sub" /></span>
+              <span className="flex items-center gap-2 text-[17px] font-semibold">
+                <span className="md:hidden">Chats</span><span className="hidden md:inline">WhatsApp</span>
+                <span className="rounded-full bg-black/5 px-2 text-[11px] font-medium wa-sub dark:bg-white/10">LM · TS</span>
+              </span>
             </button>
+            <div className="flex items-center gap-0.5">
+              {canReply && (
+                <button type="button" onClick={() => setPanel("new")} className="wa-press hidden rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10 md:block" aria-label="New chat" title="New chat (Ctrl+Alt+N)">
+                  <SquarePen size={19} className="wa-sub" />
+                </button>
+              )}
+              <button type="button" onClick={() => { setChats(null); setMsgs({}); loadChats(); }} className="wa-press rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Refresh" title="Refresh">
+                <RefreshCw size={18} className="wa-sub" />
+              </button>
+              <button type="button" onClick={() => setPanel("settings")} className="wa-press rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Settings" title="Settings">
+                <SettingsIcon size={19} className="wa-sub" />
+              </button>
+            </div>
           </div>
 
-          <div className="shrink-0 px-3 pb-2 pt-2">
+          <div className="shrink-0 px-3 pb-2 pt-2 wa-searchbar">
             <div className="wa-panel-2 flex items-center gap-3 rounded-lg px-3">
               <Search size={16} className="wa-sub" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, number or order"
                 className="w-full bg-transparent py-2 text-[14px] outline-none placeholder:text-[var(--wa-sub)]" />
               {q && <button type="button" onClick={() => setQ("")} aria-label="Clear"><X size={15} className="wa-sub" /></button>}
             </div>
-            <div className="-mx-3 mt-2 flex gap-2 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none]">
-              {FILTERS.map((f) => {
-                const on = filter === f.key;
-                const n = f.key === "unread" ? counts.unread : f.key === "archived" ? counts.archived : 0;
-                return (
-                  <button key={f.key} type="button" onClick={() => setFilter(f.key)}
-                    className={`wa-press shrink-0 rounded-full px-3 py-1 text-[13.5px] transition-colors ${on
-                      ? "bg-[#d9fdd3] text-[#008069] dark:bg-[#0a332c] dark:text-[#06cf9c]"
-                      : "wa-panel-2 wa-sub hover:brightness-95"}`}>
-                    {f.label}{n ? ` ${n}` : ""}
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
-          <div className="wa-scroll min-h-0 flex-1 overflow-y-auto">
+          <div className="wa-list min-h-0 flex-1">
             {!chats && Array.from({ length: 7 }).map((_, i) => (
               <div key={i} className="flex items-center gap-3 px-3 py-3">
                 <div className="h-[49px] w-[49px] animate-pulse rounded-full bg-black/5 dark:bg-white/5" />
@@ -282,14 +408,41 @@ export default function WhatsAppInbox() {
               </div>
             )}
             {shown.map((c) => (
-              <ChatRow key={c.phone} c={c} on={c.phone === sel} onOpen={() => openChat(c.phone)} onFlag={flag} />
+              <ChatRow key={c.phone} c={c} on={c.phone === sel} onOpen={openRow} onFlag={flag} />
             ))}
+            {q.trim().length >= 3 && canReply && (
+              <StartList q={q} hits={hits} searching={searching}
+                known={new Set(shown.map((c) => c.phone))} onStart={startChat} />
+            )}
           </div>
+
+          {/* THE FILTERS LIVE AT THE BOTTOM (30 Nov 2026) — where the thumb is,
+              as WhatsApp's own tabs are. Small glass pills with counts. On a
+              phone the bar floats just above the Hub tab bar; on a computer it
+              closes the bottom of the chat column. */}
+          <nav aria-label="Chat filters" className="wa-dock sticky bottom-[calc(76px+env(safe-area-inset-bottom))] z-20 shrink-0 px-2 py-1.5 md:static md:bottom-auto md:px-3 md:py-2">
+            <div className="wa-dock-in flex items-center gap-1 overflow-x-auto rounded-full p-1 [scrollbar-width:none]">
+              {FILTERS.map((f) => {
+                const on = filter === f.key;
+                const n = f.key === "unread" ? counts.unread : f.key === "archived" ? counts.archived : 0;
+                return (
+                  <button key={f.key} type="button" onClick={() => setFilter(f.key)} aria-pressed={on}
+                    className={`wa-nano wa-press flex h-8 shrink-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium transition-colors ${on ? "wa-dock-on" : "wa-sub hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"}`}>
+                    {f.key === "LM" ? "LM" : f.key === "TS" ? "TopShop" : f.label}
+                    {n > 0 && <span className={`min-w-[17px] rounded-full px-1 text-center text-[10px] font-bold leading-[17px] ${f.key === "unread" ? "bg-[#25d366] text-white dark:text-[#111b21]" : "bg-black/10 dark:bg-white/15"}`}>{n}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+          {panel === "profile" && <ProfilePanel phone={isPhone} canAdmin={canAdmin} onClose={() => setPanel(null)} />}
+          {panel === "settings" && <SettingsPanel phone={isPhone} s={settings} set={setSettings} onClose={() => setPanel(null)} onProfile={() => setPanel("profile")} />}
+          {panel === "new" && <NewChatPanel phone={isPhone} known={knownPhones} onStart={startChat} onClose={() => setPanel(null)} />}
         </section>
 
         {/* ── conversation ──────────────────────────────────────────── */}
         {chat ? (
-          <div className="fixed inset-0 z-[70] flex md:static md:z-auto md:min-w-0 md:flex-1">
+          <ChatShell phone={isPhone} style={look.style}>
             <Conversation
               key={chat.phone}
               chat={chat}
@@ -301,6 +454,10 @@ export default function WhatsAppInbox() {
               onBack={closeChat}
               onInfo={() => setInfo((v) => !v)}
               onTemplate={() => setTpl(true)}
+              onCall={() => setCallFor(chat)}
+              plainWall={look.plain}
+              quick={settings.quick}
+              enterSends={settings.enterSends}
               onOlder={loadOlder}
               onFlag={flag}
               setMsgs={setMsgs}
@@ -311,7 +468,7 @@ export default function WhatsAppInbox() {
                 <CustomerPanel chat={chat} onClose={() => setInfo(false)} />
               </div>
             )}
-          </div>
+          </ChatShell>
         ) : (
           <div className="wa-panel-2 hidden flex-1 flex-col items-center justify-center gap-4 border-b-[6px] border-[#25d366] text-center md:flex">
             <div className="flex h-24 w-24 items-center justify-center rounded-full bg-[#25d366]/12">
@@ -331,6 +488,16 @@ export default function WhatsAppInbox() {
           onSent={() => { setTpl(false); flash("Template sent"); }} />
       )}
 
+      {callFor && <CallSheet phoneNo={callFor.phone} name={displayName(callFor)} onClose={() => setCallFor(null)} onCopied={() => flash("Number copied")} />}
+
+      {canReply && !chat && !panel && (
+        <button type="button" onClick={() => setPanel("new")} aria-label="New chat"
+          className="wa-press wa-pop wa-bg-green fixed bottom-[calc(88px+env(safe-area-inset-bottom))] right-4 z-[60] flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg md:hidden">
+          <SquarePen size={22} />
+        </button>
+      )}
+
+
       {toast && (
         <div className="wa-up fixed bottom-[calc(90px+env(safe-area-inset-bottom))] left-1/2 z-[95] -translate-x-1/2 rounded-lg bg-[#111b21] px-4 py-2.5 text-[13.5px] text-white shadow-lg md:bottom-8 dark:bg-[#e9edef] dark:text-[#111b21]">
           {toast}
@@ -340,16 +507,67 @@ export default function WhatsAppInbox() {
   );
 }
 
+/* ── where the open chat lives ───────────────────────────────────────────
+   Computer: beside the list. Phone: a full-screen layer drawn on <body>,
+   with an exact screen height, so the message list is the only thing that
+   scrolls and nothing in the page can trap the finger. */
+function ChatShell({ phone, style, children }: { phone: boolean; style: React.CSSProperties; children: React.ReactNode }) {
+  if (!phone) return <div className="relative flex min-w-0 flex-1">{children}</div>;
+  return createPortal(
+    <div className="wa-root fixed inset-0 z-[70] flex bg-[var(--wa-panel)]" style={{ ...style, height: "100dvh" }}>{children}</div>,
+    document.body,
+  );
+}
+
+/* ── start a chat with a customer who has none yet ───────────────────── */
+function StartList({ q, hits, searching, known, onStart }: {
+  q: string; hits: OrderHit[]; searching: boolean; known: Set<string>;
+  onStart: (d: { phone: string; name?: string | null; store: string; order_id?: string | null; order_name?: string | null }) => void;
+}) {
+  const typed = toWa(q);
+  const fresh = hits.filter((h) => !known.has(h.phone));
+  const showTyped = typed && !known.has(typed) && !fresh.some((h) => h.phone === typed);
+  if (!searching && !fresh.length && !showTyped) return null;
+  return (
+    <div className="wa-fade border-t-[8px] border-[var(--wa-panel-2)] pb-3">
+      <div className="flex items-center gap-2 px-4 pb-1 pt-3 text-[13px] font-medium wa-green">
+        <UserPlus size={15} /> Start a new chat {searching && <Loader2 size={13} className="animate-spin wa-sub" />}
+      </div>
+      {fresh.map((h) => (
+        <button key={h.store_code + h.order_number} type="button" onClick={() => onStart({ phone: h.phone, name: h.name, store: h.store_code, order_id: h.order_id, order_name: h.order_number })}
+          className="wa-row flex w-full items-center gap-3 px-4 py-2.5 text-left">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#00a884]/12"><Package size={18} className="wa-green" /></div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[15px]">{h.name || prettyPhone(h.phone)}</div>
+            <div className="truncate text-[12.5px] wa-sub">{h.order_number} · {prettyPhone(h.phone)}{h.amount != null ? ` · Rs ${Math.round(h.amount).toLocaleString("en-PK")}` : ""}</div>
+          </div>
+          <span className={`shrink-0 rounded px-1.5 text-[10px] font-semibold ${STORE[h.store_code]?.tone ?? ""}`}>{STORE[h.store_code]?.short ?? h.store_code}</span>
+        </button>
+      ))}
+      {showTyped && (
+        <div className="flex items-center gap-3 px-4 py-2.5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#00a884]/12"><UserPlus size={18} className="wa-green" /></div>
+          <div className="min-w-0 flex-1 text-[15px]">{prettyPhone(typed!)}</div>
+          {(["LM", "TS"] as const).map((st) => (
+            <button key={st} type="button" onClick={() => onStart({ phone: typed!, store: st })}
+              className={`wa-press rounded-full px-3 py-1 text-[12px] font-semibold ${STORE[st].tone}`}>{STORE[st].short}</button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ── one row in the chat list ────────────────────────────────────────── */
-function ChatRow({ c, on, onOpen, onFlag }: {
-  c: Chat; on: boolean; onOpen: () => void;
+const ChatRow = memo(function ChatRow({ c, on, onOpen, onFlag }: {
+  c: Chat; on: boolean; onOpen: (c: Chat) => void;
   onFlag: (phone: string, p: { p_pinned?: boolean; p_archived?: boolean; p_unread?: boolean }) => void;
 }) {
   const [menu, setMenu] = useState(false);
   const st = c.store_code ? STORE[c.store_code] : null;
   return (
-    <div className="group relative">
-      <button type="button" onClick={onOpen} data-on={on}
+    <div className="wa-cv group relative">
+      <button type="button" onClick={() => onOpen(c)} data-on={on}
         className="wa-row flex w-full items-center gap-3 px-3 text-left">
         <Avatar chat={c} />
         <div className="min-w-0 flex-1 border-b py-3 wa-line">
@@ -394,12 +612,12 @@ function ChatRow({ c, on, onOpen, onFlag }: {
       )}
     </div>
   );
-}
+});
 
 /* ── the open conversation ───────────────────────────────────────────── */
-function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, onBack, onInfo, onTemplate, onOlder, onFlag, setMsgs, flash }: {
+function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, onBack, onInfo, onTemplate, onCall, plainWall, quick, enterSends, onOlder, onFlag, setMsgs, flash }: {
   chat: Chat; msgs: Msg[] | null; hasMore: boolean; loading: boolean; unreadAtOpen: number; canReply: boolean;
-  onBack: () => void; onInfo: () => void; onTemplate: () => void; onOlder: () => Promise<void>;
+  onBack: () => void; onInfo: () => void; onTemplate: () => void; onCall: () => void; plainWall: boolean; quick: QuickReply[]; enterSends: boolean; onOlder: () => Promise<void>;
   onFlag: (phone: string, p: { p_pinned?: boolean; p_archived?: boolean; p_unread?: boolean }) => void;
   setMsgs: React.Dispatch<React.SetStateAction<Record<string, Msg[]>>>;
   flash: (t: string) => void;
@@ -410,7 +628,28 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
   const [newBelow, setNewBelow] = useState(0);
   const [replyTo, setReplyTo] = useState<Msg | null>(null);
   const [menu, setMenu] = useState(false);
+  const confirm = useConfirm();
   const open = windowOpen(chat);
+
+  /* H334 — delete for us. WhatsApp cannot take a message back off the
+     customer's phone, so this hides it from the Hub inbox for everyone here. */
+  const deleteMsg = async (m: Msg) => {
+    if (m.id < 0) return;
+    const ok = await confirm({ title: "Delete this message?", tone: "danger", confirmLabel: "Delete",
+      body: "It is removed from this inbox for all staff. WhatsApp does not allow deleting it from the customer's phone." });
+    if (ok === false) return;
+    setMsgs((all) => ({ ...all, [chat.phone]: (all[chat.phone] ?? []).filter((x) => x.id !== m.id) }));
+    const { error } = await supabase!.rpc("hub_wa_hide_message", { p_id: m.id });
+    if (error) flash(error.message); else flash("Message deleted");
+  };
+  const clearChat = async () => {
+    const ok = await confirm({ title: `Clear chat with ${displayName(chat)}?`, tone: "danger", confirmLabel: "Clear chat",
+      body: "Every message so far is removed from this inbox for all staff. New messages from the customer still arrive here." });
+    if (ok === false) return;
+    setMsgs((all) => ({ ...all, [chat.phone]: [] }));
+    const { error } = await supabase!.rpc("hub_wa_clear_chat", { p_phone: chat.phone });
+    if (error) flash(error.message); else flash("Chat cleared");
+  };
   const left = windowLeft(chat);
   const st = chat.store_code ? STORE[chat.store_code] : null;
 
@@ -469,12 +708,12 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
     requestAnimationFrame(() => { if (el) el.scrollTop = el.scrollHeight - h; });
   };
 
-  const jump = (waId: string) => {
+  const jump = useCallback((waId: string) => {
     const el = scroller.current?.querySelector(`[data-wa="${CSS.escape(waId)}"]`) as HTMLElement | null;
     if (!el) { flash("That message is further up — load older messages"); return; }
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     el.classList.remove("wa-flash"); void el.offsetWidth; el.classList.add("wa-flash");
-  };
+  }, [flash]);
 
   /* ── sending ─────────────────────────────────────────────────────── */
   const pushPending = (m: Partial<Msg>) => {
@@ -536,11 +775,16 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
               {st && <span className={`shrink-0 rounded px-1.5 text-[10px] font-semibold ${st.tone}`}>{st.name}</span>}
             </div>
             <div className="truncate text-[12.5px] wa-sub">
-              {chat.name ? prettyPhone(chat.phone) : "tap for customer info"}
+              {/* WhatsApp does not share a customer's "last seen" or "online"
+                  with businesses — the closest true thing is when they last
+                  wrote to us, which is what this shows. */}
+              {chat.last_in_at ? `last wrote ${lastWrote(chat.last_in_at)}` : "has not written yet"}
+              {" · "}{chat.name ? prettyPhone(chat.phone) : "tap for info"}
               {chat.order_name ? ` · ${chat.order_name}` : ""}
             </div>
           </div>
         </button>
+        <button type="button" onClick={onCall} className="wa-press rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Call" title="Call"><Phone size={20} className="wa-sub" /></button>
         <button type="button" onClick={onInfo} className="wa-press hidden rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10 md:block" aria-label="Customer info"><Info size={19} className="wa-sub" /></button>
         <div className="relative">
           <button type="button" onClick={() => setMenu((v) => !v)} className="wa-press rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Menu"><MoreVertical size={20} className="wa-sub" /></button>
@@ -554,7 +798,8 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
                   { l: "Mark as unread", f: () => { onFlag(chat.phone, { p_unread: true }); onBack(); } },
                   { l: chat.archived ? "Unarchive chat" : "Archive chat", f: () => { onFlag(chat.phone, { p_archived: !chat.archived }); onBack(); } },
                   ...(canReply ? [{ l: "Send template", f: onTemplate }] : []),
-                  { l: "Call customer", f: () => { window.location.href = `tel:+${chat.phone}`; } },
+                  { l: "Call customer", f: onCall },
+                  ...(canReply ? [{ l: "Clear chat", f: clearChat }] : []),
                 ].map(({ l, f }) => (
                   <button key={l} type="button" onClick={() => { setMenu(false); f(); }}
                     className="block w-full px-5 py-2.5 text-left text-[14.5px] hover:bg-[var(--wa-hover)]">{l}</button>
@@ -567,7 +812,7 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
 
       {/* messages */}
       <div className="relative min-h-0 flex-1">
-        <div ref={scroller} onScroll={onScroll} className="wa-wall wa-scroll absolute inset-0 overflow-y-auto pb-3 pt-2">
+        <div ref={scroller} onScroll={onScroll} className={`wa-wall wa-scroll absolute inset-0 overflow-y-auto pb-3 pt-2 ${plainWall ? "wa-wall-plain" : ""}`}>
           {loading && <div className="flex justify-center py-10"><Loader2 className="animate-spin wa-sub" /></div>}
           {hasMore && (
             <div className="flex justify-center py-2">
@@ -600,6 +845,7 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
                   quoted={m.reply_to ? (byWa.get(m.reply_to) ?? null) : undefined}
                   reaction={m.wa_id ? reactions.get(m.wa_id) ?? null : null}
                   onReply={canReply && open ? setReplyTo : undefined}
+                  onDelete={canReply ? deleteMsg : undefined}
                   onJump={jump} />
               </div>
             );
@@ -624,7 +870,7 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
           <Lock size={13} className="mr-1 inline -translate-y-px" /> You can read chats. Replying needs the WhatsApp reply permission.
         </div>
       ) : open ? (
-        <Composer chat={chat} left={left} replyTo={replyTo} onCancelReply={() => setReplyTo(null)}
+        <Composer chat={chat} left={left} replyTo={replyTo} quickList={quick} enterSends={enterSends} onCancelReply={() => setReplyTo(null)}
           onText={sendText} onFile={sendFile} onTemplate={onTemplate} />
       ) : (
         <div className="wa-panel-2 shrink-0 px-3 py-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
@@ -647,14 +893,17 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
 }
 
 /* ── the box at the bottom ───────────────────────────────────────────── */
-function Composer({ chat, left, replyTo, onCancelReply, onText, onFile, onTemplate }: {
-  chat: Chat; left: number; replyTo: Msg | null; onCancelReply: () => void;
+function Composer({ chat, left, replyTo, quickList, enterSends, onCancelReply, onText, onFile, onTemplate }: {
+  chat: Chat; left: number; replyTo: Msg | null; quickList: QuickReply[]; enterSends: boolean; onCancelReply: () => void;
   onText: (t: string) => void; onFile: (f: File, caption: string) => void; onTemplate: () => void;
 }) {
   const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [emoji, setEmoji] = useState(false);
+  /* a voice note is being recorded — the box gives its row to the recorder */
+  const [voice, setVoice] = useState(false);
+  const [voiceErr, setVoiceErr] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const draftKey = `wa-draft:${chat.phone}`;
@@ -685,7 +934,7 @@ function Composer({ chat, left, replyTo, onCancelReply, onText, onFile, onTempla
   }, [file]);
 
   const slash = text.startsWith("/") ? text.slice(1).toLowerCase() : null;
-  const quick = slash !== null ? QUICK.filter((x) => x.k.includes(slash) || x.t.toLowerCase().includes(slash)) : [];
+  const quick = slash !== null ? quickList.filter((x) => x.k.includes(slash) || x.t.toLowerCase().includes(slash)) : [];
 
   const submit = () => {
     if (file) { onFile(file, text.trim()); setFile(null); setText(""); return; }
@@ -746,7 +995,14 @@ function Composer({ chat, left, replyTo, onCancelReply, onText, onFile, onTempla
         </div>
       )}
 
+      {voiceErr && (
+        <div className="wa-up mx-3 mt-2 flex items-center gap-2 rounded-lg bg-[#ea0038]/10 px-3 py-2 text-[12.5px] text-[#c2002e] dark:text-[#ff6b8b]">
+          <Mic size={14} /> <span className="min-w-0 flex-1">{voiceErr}</span>
+          <button type="button" onClick={() => setVoiceErr(null)} aria-label="Dismiss"><X size={14} /></button>
+        </div>
+      )}
       <div className="flex items-end gap-1 px-2 py-[9px] md:gap-2 md:px-4">
+        {!voice && (<>
         <button type="button" onClick={() => setEmoji((v) => !v)} className="wa-press mb-[3px] rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Emoji">
           <Smile size={24} className="wa-sub" />
         </button>
@@ -758,7 +1014,7 @@ function Composer({ chat, left, replyTo, onCancelReply, onText, onFile, onTempla
         <div className="wa-input flex min-w-0 flex-1 items-end rounded-lg px-3 py-[9px]">
           <textarea ref={box} rows={1} value={text} onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia("(min-width: 768px)").matches) {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends && window.matchMedia("(min-width: 768px)").matches) {
                 e.preventDefault();
                 if (quick.length === 1) setText(quick[0].t); else submit();
               }
@@ -767,14 +1023,22 @@ function Composer({ chat, left, replyTo, onCancelReply, onText, onFile, onTempla
             placeholder={file ? "Add a caption" : "Type a message  ·  / for quick replies"}
             className="max-h-[132px] w-full resize-none bg-transparent text-[15px] leading-[20px] outline-none placeholder:text-[var(--wa-sub)]" />
         </div>
+        </>)}
         {text.trim() || file ? (
           <button type="button" onClick={submit} className="wa-press wa-pop wa-bg-green mb-[1px] flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full text-white" aria-label="Send">
             <Send size={19} className="translate-x-[1px]" />
           </button>
         ) : (
-          <button type="button" onClick={onTemplate} className="wa-press mb-[3px] rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Templates" title="Send a template">
-            <FileText size={22} className="wa-sub" />
-          </button>
+          <>
+            {!voice && (
+              <button type="button" onClick={onTemplate} className="wa-press mb-[3px] rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Templates" title="Send a template">
+                <FileText size={22} className="wa-sub" />
+              </button>
+            )}
+            {/* VOICE NOTE: tap the mic, speak, tap send. */}
+            <VoiceRecorder onActive={(on) => { setVoice(on); if (on) { setVoiceErr(null); setEmoji(false); } }}
+              onError={setVoiceErr} onSend={(f) => onFile(f, "")} />
+          </>
         )}
       </div>
       <div className={`-mt-1 flex items-center justify-center gap-1 pb-1.5 text-[11px] ${warn ? "text-[#d97706]" : "wa-sub"}`}>

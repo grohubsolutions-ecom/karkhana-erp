@@ -1,8 +1,4 @@
-<<<<<<< HEAD
-import { LayoutDashboard, ClipboardList, Truck, Wallet, CalendarCheck, Users, Undo2, AlertTriangle, PackageSearch, Gauge, PhoneCall, Headphones, Store, Upload, type LucideIcon } from "lucide-react";
-=======
 import { LayoutDashboard, ClipboardList, Truck, Wallet, CalendarCheck, Users, Undo2, AlertTriangle, PackageSearch, Gauge, PhoneCall, Headphones, Store, Upload, MessageCircle, type LucideIcon } from "lucide-react";
->>>>>>> 3a8a7fe (the main commit)
 import { requiredFor } from "@/lib/access";
 
 /* ONE LIST OF HUB PLACES, READ BY BOTH THE DESKTOP SIDEBAR AND THE PHONE BARS.
@@ -77,11 +73,7 @@ export const HUB_NAV: HubNavItem[] = [
 const OTHER_HUB = [
   "hub.dashboard.view", "hub.orders.view", "hub.orders.manage", "hub.logistics.view", "hub.logistics.manage",
   "hub.finance.view", "hub.finance.manage", "hub.attendance.view", "hub.attendance.manage",
-<<<<<<< HEAD
-  "hub.articles.view", "hub.articles.manage", "hub.calling.manage", "hub.whatsapp.view", "returns.rescue", "returns.print",
-=======
-  "hub.articles.view", "hub.articles.manage", "hub.calling.manage", "hub.whatsapp.view", "hub.whatsapp.reply", "returns.rescue", "returns.print",
->>>>>>> 3a8a7fe (the main commit)
+  "hub.articles.view", "hub.articles.manage", "hub.calling.manage", "returns.rescue", "returns.print",
   "hub.daraz.view", "hub.daraz.manage",
 ];
 export function isCallingOnly(can: (req: string[] | null) => boolean): boolean {
@@ -89,7 +81,10 @@ export function isCallingOnly(can: (req: string[] | null) => boolean): boolean {
 }
 
 export function visibleNav(can: (req: string[] | null) => boolean): HubNavItem[] {
-  if (isCallingOnly(can)) return HUB_NAV.filter((n) => n.href === "/online/calling");
+  /* H330 — an agent may also hold the WhatsApp inbox; that is the only other
+     place an agent-only login sees. */
+  if (isCallingOnly(can)) return HUB_NAV.filter((n) =>
+    n.href === "/online/calling" || (n.href === "/online/whatsapp" && can(["hub.whatsapp.view", "hub.whatsapp.reply"])));
   return HUB_NAV.map((n) => {
     if (n.children) {
       const kids = n.children.filter((c) => can(requiredFor(c.href)));

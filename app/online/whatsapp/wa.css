@@ -125,10 +125,160 @@
 @keyframes wa-flash { 0%, 100% { background: transparent; } 30% { background: rgba(0, 168, 132, 0.18); } }
 .wa-flash { animation: wa-flash 1.2s ease; border-radius: 8px; }
 
-.wa-scroll { overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(134, 150, 160, 0.4) transparent; }
+.wa-scroll { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: rgba(134, 150, 160, 0.4) transparent; }
 .wa-scroll::-webkit-scrollbar { width: 6px; }
 .wa-scroll::-webkit-scrollbar-thumb { background: rgba(134, 150, 160, 0.4); border-radius: 3px; }
 
 @media (prefers-reduced-motion: reduce) {
   .wa-pop, .wa-fade, .wa-slide, .wa-up, .wa-flash { animation: none; }
 }
+
+/* The chat list. On a computer it scrolls inside its own column. On a phone
+   it is NOT a scroll box: the page itself scrolls, like every other Hub page.
+   (An empty scroll box with overscroll-behavior: contain swallowed the swipe,
+   so the list could not move at all.) */
+@media (min-width: 768px) {
+  .wa-list { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(134, 150, 160, 0.4) transparent; }
+}
+
+/* ── H332: settings, drawers, smoother scrolling ─────────────────────────── */
+
+/* text size and wallpaper come from Settings (set as variables on .wa-root) */
+.wa-bubble { font-size: var(--wa-font, 14.2px); line-height: 1.34; }
+.wa-wall.wa-wall-plain { background-image: none; }
+
+.wa-root {
+  --wall-doodle: #efeae2; --wall-plain: #efeae2; --wall-green: #d6efe3; --wall-blue: #dbe7f3; --wall-rose: #f3e1e1;
+  --wa-head: #008069;
+}
+.dark .wa-root {
+  --wall-doodle: #0b141a; --wall-plain: #0b141a; --wall-green: #0c1f1a; --wall-blue: #0d1824; --wall-rose: #1f1416;
+  --wa-head: #202c33;
+}
+.wa-wall-swatch {
+  background-image: radial-gradient(circle at 8px 8px, var(--wa-doodle) 1.6px, transparent 2px),
+    radial-gradient(circle at 22px 18px, transparent 3px, var(--wa-doodle) 3.4px, var(--wa-doodle) 4.2px, transparent 4.6px);
+  background-size: 30px 24px;
+}
+
+/* the phone/desktop page behind the inbox takes the inbox colour, so no
+   brown Hub dark shows around the edges */
+.wa-page { background: var(--wa-panel); }
+@media (min-width: 768px) { .wa-page { background: var(--wa-panel-2); } }
+
+/* drawers (Profile / Settings / New chat) slide in from the left */
+@keyframes wa-drawer-in { from { transform: translate3d(-24%, 0, 0); opacity: 0.4; } }
+.wa-drawer { animation: wa-drawer-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) backwards; will-change: transform; }
+.wa-drawer-head { background: var(--wa-head); }
+@media (max-width: 767.98px) {
+  @keyframes wa-drawer-in-phone { from { transform: translate3d(100%, 0, 0); } }
+  .wa-drawer { animation-name: wa-drawer-in-phone; animation-duration: 0.22s; }
+}
+
+/* the call button's green ring */
+@keyframes wa-ring { 0% { box-shadow: 0 0 0 0 rgba(0, 168, 132, 0.45); } 100% { box-shadow: 0 0 0 16px rgba(0, 168, 132, 0); } }
+.wa-ring { animation: wa-ring 1.4s ease-out infinite; }
+
+/* Long lists: the browser skips laying out rows that are off screen, which
+   keeps the list and the chat smooth on a cheap Android phone. */
+.wa-cv { content-visibility: auto; contain-intrinsic-size: auto 73px; }
+.wa-msg-cv { content-visibility: auto; contain-intrinsic-size: auto 56px; }
+.wa-scroll, .wa-list { -webkit-tap-highlight-color: transparent; }
+.wa-slide { will-change: transform; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wa-drawer, .wa-ring { animation: none; }
+}
+
+/* ═══ 30 Nov 2026 — LIQUID GLASS, BOTTOM FILTERS, NANO BUTTONS ═══════════════
+   The inbox now wears the same glass as the rest of Karkhana (glass.css):
+   a frosted panel on the coloured field, a floating glass dock for the
+   filters, and small round "nano" buttons for reply / copy / download.
+   Blur only on the two bars that stay on screen (the dock and the header);
+   rows and bubbles are not blurred, so scrolling 600 chats stays smooth. */
+
+/* Nano buttons stay small. The Hub's phone rule makes every round button at
+   least 40px tall; these sit inside a bubble or a pill, so they opt out. */
+html.hub .hub-clip button.wa-nano,
+html.hub .hub-clip a.wa-nano { min-height: 0; }
+.wa-nano { line-height: 1; }
+
+/* The reply / copy / download chips over a bubble: glass beads. */
+.wa-acts .wa-nano {
+  color: #3b4a54;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.78));
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: inset 0 1px 0 #fff, 0 4px 12px -4px rgba(11, 20, 26, 0.35);
+}
+.dark .wa-acts .wa-nano {
+  color: #d1d7db;
+  background: linear-gradient(180deg, rgba(60, 74, 84, 0.95), rgba(35, 49, 56, 0.9));
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 12px -4px rgba(0, 0, 0, 0.7);
+}
+.wa-acts { animation: wa-fade 0.12s ease-out backwards; }
+
+/* The bottom filter dock. */
+.wa-dock-in {
+  -webkit-backdrop-filter: blur(18px) saturate(1.7);
+  backdrop-filter: blur(18px) saturate(1.7);
+  background: rgba(255, 255, 255, 0.66);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: inset 0 1px 0 #fff, 0 10px 26px -14px rgba(11, 20, 26, 0.4);
+}
+.dark .wa-dock-in {
+  background: rgba(32, 44, 51, 0.7);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 10px 26px -14px rgba(0, 0, 0, 0.85);
+}
+/* The chosen filter: a green drop of glass. */
+.wa-dock-on {
+  color: #005c4b;
+  background: linear-gradient(180deg, rgba(217, 253, 211, 1), rgba(170, 238, 195, 0.9));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 10px -4px rgba(0, 168, 132, 0.55);
+  animation: wa-pop 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+}
+.dark .wa-dock-on {
+  color: #d9fdd3;
+  background: linear-gradient(180deg, rgba(0, 168, 132, 0.55), rgba(0, 92, 75, 0.65));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 12px -4px rgba(0, 168, 132, 0.5);
+}
+
+/* On a computer: the inbox is a sheet of glass on the coloured field. */
+@media (min-width: 768px) {
+  html:not(.dark) .wa-root > .wa-panel {
+    background: rgba(255, 255, 255, 0.78);
+    border-color: rgba(255, 255, 255, 0.95);
+    box-shadow: inset 0 1px 0 #fff, 0 24px 60px -30px rgba(40, 32, 24, 0.35);
+  }
+  html.dark .wa-root > .wa-panel {
+    background: rgba(17, 27, 33, 0.9);
+    border-color: rgba(255, 255, 255, 0.07);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 24px 60px -30px rgba(0, 0, 0, 0.9);
+  }
+  /* the list column's own bar and search sit on the glass, not on grey */
+  html:not(.dark) .wa-root > .wa-panel > section > .wa-panel-2 { background: rgba(240, 242, 245, 0.7); }
+}
+
+/* On a phone the list scrolls with the page; keep the search on top. */
+@media (max-width: 767.98px) {
+  .wa-searchbar {
+    position: sticky; top: calc(56px + env(safe-area-inset-top)); z-index: 15;
+    -webkit-backdrop-filter: blur(16px) saturate(1.6);
+    backdrop-filter: blur(16px) saturate(1.6);
+    background: color-mix(in srgb, var(--wa-panel) 82%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wa-acts, .wa-dock-on { animation: none; }
+}
+
+/* recording: a row of bars that breathe while the mic is open */
+.wa-voice-bars i {
+  display: block; width: 3px; height: 30%; border-radius: 2px;
+  background: var(--wa-green); opacity: 0.75;
+  animation: wa-bar 0.7s ease-in-out infinite alternate;
+}
+@keyframes wa-bar { to { height: 100%; } }
+@media (prefers-reduced-motion: reduce) { .wa-voice-bars i { animation: none; height: 60%; } }
