@@ -27,9 +27,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Search, ArrowLeft, MoreVertical, Paperclip, Send, Smile, X, FileText, Pin, Archive, ArchiveRestore,
-  MailWarning, ChevronDown, Info, Loader2, MessageCircle, Clock, Zap, Image as ImageIcon, RefreshCw, Lock,
+  MailWarning, ChevronDown, Info, Loader2, MessageCircle, Clock, Zap, Image as ImageIcon, RefreshCw, Lock, Mic,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import { useConfirm } from "@/components/ConfirmDialog";
+import VoiceRecorder from "@/components/whatsapp/VoiceRecorder";
 import { usePermissions } from "@/lib/usePermissions";
 import {
   type Chat, type Msg, STORE, Avatar, Ticks, displayName, prettyPhone, listTime, dayLabel, sameDay,
@@ -59,6 +61,15 @@ const QUICK = [
 const EMOJI = ["😊", "😂", "❤️", "👍", "🙏", "👌", "🎉", "😍", "😅", "🙂", "✅", "📦", "🚚", "⏰", "📍", "💯", "🤝", "😔", "🙌", "👋"];
 
 const PAGE = 120;
+
+/* "5 min ago", "3 h ago", "yesterday 9:14 pm", "12 Nov" */
+function lastWrote(iso: string) {
+  const ms = Date.now() - new Date(iso).getTime();
+  if (ms < 60e3) return "just now";
+  if (ms < 3600e3) return `${Math.floor(ms / 60e3)} min ago`;
+  if (ms < 24 * 3600e3) return `${Math.floor(ms / 3600e3)} h ago`;
+  return listTime(iso).toLowerCase() === "yesterday" ? "yesterday" : `on ${listTime(iso)}`;
+}
 
 export default function WhatsAppInbox() {
   const { ready, can } = usePermissions();
@@ -140,6 +151,7 @@ export default function WhatsAppInbox() {
         setMsgs((all) => {
           const cur = all[m.phone];
           if (!cur) return all;
+          if (m.hidden_at) return { ...all, [m.phone]: cur.filter((x) => x.id !== m.id) };
           return { ...all, [m.phone]: cur.map((x) => (x.id === m.id ? { ...x, ...m } : x)) };
         });
       })
@@ -165,7 +177,7 @@ export default function WhatsAppInbox() {
     if (msgs[phone] || !supabase) return;
     setLoadingMsgs(true);
     const { data } = await supabase.from("online_wa_messages").select("*").eq("phone", phone)
-      .order("at", { ascending: false }).limit(PAGE);
+      .is("hidden_at", null).order("at", { ascending: false }).limit(PAGE);
     setLoadingMsgs(false);
     const list = ((data ?? []) as Msg[]).reverse();
     setMsgs((all) => ({ ...all, [phone]: list }));
@@ -178,7 +190,7 @@ export default function WhatsAppInbox() {
     const oldest = cur[0]?.at;
     if (!oldest) return;
     const { data } = await supabase.from("online_wa_messages").select("*").eq("phone", sel)
-      .lt("at", oldest).order("at", { ascending: false }).limit(PAGE);
+      .is("hidden_at", null).lt("at", oldest).order("at", { ascending: false }).limit(PAGE);
     const older = ((data ?? []) as Msg[]).reverse();
     setMsgs((all) => ({ ...all, [sel]: [...older, ...(all[sel] ?? [])] }));
     setMore((all) => ({ ...all, [sel]: (data?.length ?? 0) === PAGE }));
@@ -246,26 +258,12 @@ export default function WhatsAppInbox() {
             </button>
           </div>
 
-          <div className="shrink-0 px-3 pb-2 pt-2">
+          <div className="shrink-0 px-3 pb-2 pt-2 wa-searchbar">
             <div className="wa-panel-2 flex items-center gap-3 rounded-lg px-3">
               <Search size={16} className="wa-sub" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, number or order"
                 className="w-full bg-transparent py-2 text-[14px] outline-none placeholder:text-[var(--wa-sub)]" />
               {q && <button type="button" onClick={() => setQ("")} aria-label="Clear"><X size={15} className="wa-sub" /></button>}
-            </div>
-            <div className="-mx-3 mt-2 flex gap-2 overflow-x-auto px-3 pb-0.5 [scrollbar-width:none]">
-              {FILTERS.map((f) => {
-                const on = filter === f.key;
-                const n = f.key === "unread" ? counts.unread : f.key === "archived" ? counts.archived : 0;
-                return (
-                  <button key={f.key} type="button" onClick={() => setFilter(f.key)}
-                    className={`wa-press shrink-0 rounded-full px-3 py-1 text-[13.5px] transition-colors ${on
-                      ? "bg-[#d9fdd3] text-[#008069] dark:bg-[#0a332c] dark:text-[#06cf9c]"
-                      : "wa-panel-2 wa-sub hover:brightness-95"}`}>
-                    {f.label}{n ? ` ${n}` : ""}
-                  </button>
-                );
-              })}
             </div>
           </div>
 
@@ -285,6 +283,26 @@ export default function WhatsAppInbox() {
               <ChatRow key={c.phone} c={c} on={c.phone === sel} onOpen={() => openChat(c.phone)} onFlag={flag} />
             ))}
           </div>
+
+          {/* THE FILTERS LIVE AT THE BOTTOM (30 Nov 2026) — where the thumb is,
+              as WhatsApp's own tabs are. Small glass pills with counts. On a
+              phone the bar floats just above the Hub tab bar; on a computer it
+              closes the bottom of the chat column. */}
+          <nav aria-label="Chat filters" className="wa-dock sticky bottom-[calc(76px+env(safe-area-inset-bottom))] z-20 shrink-0 px-2 py-1.5 md:static md:bottom-auto md:px-3 md:py-2">
+            <div className="wa-dock-in flex items-center gap-1 overflow-x-auto rounded-full p-1 [scrollbar-width:none]">
+              {FILTERS.map((f) => {
+                const on = filter === f.key;
+                const n = f.key === "unread" ? counts.unread : f.key === "archived" ? counts.archived : 0;
+                return (
+                  <button key={f.key} type="button" onClick={() => setFilter(f.key)} aria-pressed={on}
+                    className={`wa-nano wa-press flex h-8 shrink-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium transition-colors ${on ? "wa-dock-on" : "wa-sub hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"}`}>
+                    {f.key === "LM" ? "LM" : f.key === "TS" ? "TopShop" : f.label}
+                    {n > 0 && <span className={`min-w-[17px] rounded-full px-1 text-center text-[10px] font-bold leading-[17px] ${f.key === "unread" ? "bg-[#25d366] text-white dark:text-[#111b21]" : "bg-black/10 dark:bg-white/15"}`}>{n}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
         </section>
 
         {/* ── conversation ──────────────────────────────────────────── */}
@@ -410,7 +428,28 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
   const [newBelow, setNewBelow] = useState(0);
   const [replyTo, setReplyTo] = useState<Msg | null>(null);
   const [menu, setMenu] = useState(false);
+  const confirm = useConfirm();
   const open = windowOpen(chat);
+
+  /* H332 — delete for us. WhatsApp cannot take a message back off the
+     customer's phone, so this hides it from the Hub inbox for everyone here. */
+  const deleteMsg = async (m: Msg) => {
+    if (m.id < 0) return;
+    const ok = await confirm({ title: "Delete this message?", tone: "danger", confirmLabel: "Delete",
+      body: "It is removed from this inbox for all staff. WhatsApp does not allow deleting it from the customer's phone." });
+    if (ok === false) return;
+    setMsgs((all) => ({ ...all, [chat.phone]: (all[chat.phone] ?? []).filter((x) => x.id !== m.id) }));
+    const { error } = await supabase!.rpc("hub_wa_hide_message", { p_id: m.id });
+    if (error) flash(error.message); else flash("Message deleted");
+  };
+  const clearChat = async () => {
+    const ok = await confirm({ title: `Clear chat with ${displayName(chat)}?`, tone: "danger", confirmLabel: "Clear chat",
+      body: "Every message so far is removed from this inbox for all staff. New messages from the customer still arrive here." });
+    if (ok === false) return;
+    setMsgs((all) => ({ ...all, [chat.phone]: [] }));
+    const { error } = await supabase!.rpc("hub_wa_clear_chat", { p_phone: chat.phone });
+    if (error) flash(error.message); else flash("Chat cleared");
+  };
   const left = windowLeft(chat);
   const st = chat.store_code ? STORE[chat.store_code] : null;
 
@@ -536,7 +575,11 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
               {st && <span className={`shrink-0 rounded px-1.5 text-[10px] font-semibold ${st.tone}`}>{st.name}</span>}
             </div>
             <div className="truncate text-[12.5px] wa-sub">
-              {chat.name ? prettyPhone(chat.phone) : "tap for customer info"}
+              {/* WhatsApp does not share a customer's "last seen" or "online"
+                  with businesses — the closest true thing is when they last
+                  wrote to us, which is what this shows. */}
+              {chat.last_in_at ? `last wrote ${lastWrote(chat.last_in_at)}` : "has not written yet"}
+              {" · "}{chat.name ? prettyPhone(chat.phone) : "tap for info"}
               {chat.order_name ? ` · ${chat.order_name}` : ""}
             </div>
           </div>
@@ -555,6 +598,7 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
                   { l: chat.archived ? "Unarchive chat" : "Archive chat", f: () => { onFlag(chat.phone, { p_archived: !chat.archived }); onBack(); } },
                   ...(canReply ? [{ l: "Send template", f: onTemplate }] : []),
                   { l: "Call customer", f: () => { window.location.href = `tel:+${chat.phone}`; } },
+                  ...(canReply ? [{ l: "Clear chat", f: clearChat }] : []),
                 ].map(({ l, f }) => (
                   <button key={l} type="button" onClick={() => { setMenu(false); f(); }}
                     className="block w-full px-5 py-2.5 text-left text-[14.5px] hover:bg-[var(--wa-hover)]">{l}</button>
@@ -600,6 +644,7 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
                   quoted={m.reply_to ? (byWa.get(m.reply_to) ?? null) : undefined}
                   reaction={m.wa_id ? reactions.get(m.wa_id) ?? null : null}
                   onReply={canReply && open ? setReplyTo : undefined}
+                  onDelete={canReply ? deleteMsg : undefined}
                   onJump={jump} />
               </div>
             );
@@ -655,6 +700,9 @@ function Composer({ chat, left, replyTo, onCancelReply, onText, onFile, onTempla
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [emoji, setEmoji] = useState(false);
+  /* a voice note is being recorded — the box gives its row to the recorder */
+  const [voice, setVoice] = useState(false);
+  const [voiceErr, setVoiceErr] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const draftKey = `wa-draft:${chat.phone}`;
@@ -746,7 +794,14 @@ function Composer({ chat, left, replyTo, onCancelReply, onText, onFile, onTempla
         </div>
       )}
 
+      {voiceErr && (
+        <div className="wa-up mx-3 mt-2 flex items-center gap-2 rounded-lg bg-[#ea0038]/10 px-3 py-2 text-[12.5px] text-[#c2002e] dark:text-[#ff6b8b]">
+          <Mic size={14} /> <span className="min-w-0 flex-1">{voiceErr}</span>
+          <button type="button" onClick={() => setVoiceErr(null)} aria-label="Dismiss"><X size={14} /></button>
+        </div>
+      )}
       <div className="flex items-end gap-1 px-2 py-[9px] md:gap-2 md:px-4">
+        {!voice && (<>
         <button type="button" onClick={() => setEmoji((v) => !v)} className="wa-press mb-[3px] rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Emoji">
           <Smile size={24} className="wa-sub" />
         </button>
@@ -767,14 +822,22 @@ function Composer({ chat, left, replyTo, onCancelReply, onText, onFile, onTempla
             placeholder={file ? "Add a caption" : "Type a message  ·  / for quick replies"}
             className="max-h-[132px] w-full resize-none bg-transparent text-[15px] leading-[20px] outline-none placeholder:text-[var(--wa-sub)]" />
         </div>
+        </>)}
         {text.trim() || file ? (
           <button type="button" onClick={submit} className="wa-press wa-pop wa-bg-green mb-[1px] flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full text-white" aria-label="Send">
             <Send size={19} className="translate-x-[1px]" />
           </button>
         ) : (
-          <button type="button" onClick={onTemplate} className="wa-press mb-[3px] rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Templates" title="Send a template">
-            <FileText size={22} className="wa-sub" />
-          </button>
+          <>
+            {!voice && (
+              <button type="button" onClick={onTemplate} className="wa-press mb-[3px] rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Templates" title="Send a template">
+                <FileText size={22} className="wa-sub" />
+              </button>
+            )}
+            {/* VOICE NOTE: tap the mic, speak, tap send. */}
+            <VoiceRecorder onActive={(on) => { setVoice(on); if (on) { setVoiceErr(null); setEmoji(false); } }}
+              onError={setVoiceErr} onSend={(f) => onFile(f, "")} />
+          </>
         )}
       </div>
       <div className={`-mt-1 flex items-center justify-center gap-1 pb-1.5 text-[11px] ${warn ? "text-[#d97706]" : "wa-sub"}`}>

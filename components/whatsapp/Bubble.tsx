@@ -5,8 +5,8 @@
    it answers, its reaction, its time and its ticks. */
 
 import { memo, useEffect, useState } from "react";
-import { FileText, MapPin, Reply, Copy, Download, Bot, AlertCircle, Loader2 } from "lucide-react";
-import { type Msg, Ticks, bubbleTime, mediaUrl, RichText } from "./waShared";
+import { FileText, MapPin, Reply, Copy, Download, Bot, AlertCircle, Loader2, X, Trash2 } from "lucide-react";
+import { type Msg, Ticks, bubbleTime, mediaUrl, RichText, copyText, downloadMedia } from "./waShared";
 
 function useMedia(path: string | null) {
   const [url, setUrl] = useState<string | null>(null);
@@ -27,21 +27,41 @@ function Media({ m }: { m: Msg }) {
   if (!url) return <div className="flex h-40 w-60 items-center justify-center rounded-md bg-black/5 dark:bg-white/5"><Loader2 size={20} className="animate-spin wa-sub" /></div>;
 
   if (m.kind === "image" || m.kind === "sticker") {
+    const save = (e: React.MouseEvent) => { e.stopPropagation(); if (m.media_path) downloadMedia(m.media_path, m.media_name ?? "photo.jpg"); };
     return (
       <>
-        <button type="button" onClick={() => setBig(true)} className="block overflow-hidden rounded-md">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={url} alt={m.body ?? "Photo"} loading="lazy"
-            className={m.kind === "sticker" ? "h-32 w-32 object-contain" : "max-h-80 w-full min-w-[200px] max-w-[330px] object-cover"} />
-        </button>
-        {big && (
-          <div className="wa-fade fixed inset-0 z-[90] flex items-center justify-center bg-black/85 p-4" onClick={() => setBig(false)}>
+        <div className="relative">
+          <button type="button" onClick={(e) => { e.stopPropagation(); setBig(true); }} className="block overflow-hidden rounded-md" aria-label="Open photo">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={url} alt="" className="max-h-full max-w-full rounded-md object-contain" />
-            <a href={url} download={m.media_name ?? "photo"} onClick={(e) => e.stopPropagation()}
-              className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20" aria-label="Download">
-              <Download size={18} />
-            </a>
+            <img src={url} alt={m.body ?? "Photo"} loading="lazy"
+              className={m.kind === "sticker" ? "h-32 w-32 object-contain" : "max-h-80 w-full min-w-[200px] max-w-[330px] object-cover"} />
+          </button>
+          {/* Save straight from the chat — no need to open the photo first. */}
+          {m.kind === "image" && (
+            <button type="button" onClick={save} aria-label="Download photo" title="Download"
+              className="wa-nano wa-press absolute left-1.5 top-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm hover:bg-black/60">
+              <Download size={15} />
+            </button>
+          )}
+        </div>
+        {big && (
+          /* The viewer: pinch-zoom works on the picture only (the page itself
+             does not zoom), tap the dark area or X to close, and a real
+             Download button that saves instead of opening the picture again. */
+          <div className="wa-fade fixed inset-0 z-[90] flex items-center justify-center bg-black/90 p-4" onClick={() => setBig(false)}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={url} alt="" onClick={(e) => e.stopPropagation()} style={{ touchAction: "pinch-zoom" }}
+              className="max-h-full max-w-full select-none rounded-md object-contain" />
+            <div className="absolute right-3 top-[calc(12px+env(safe-area-inset-top))] flex gap-2">
+              <button type="button" onClick={save} aria-label="Download"
+                className="wa-nano flex h-10 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-[13px] font-medium text-white backdrop-blur hover:bg-white/25">
+                <Download size={16} /> Download
+              </button>
+              <button type="button" onClick={(e) => { e.stopPropagation(); setBig(false); }} aria-label="Close"
+                className="wa-nano flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur hover:bg-white/25">
+                <X size={18} />
+              </button>
+            </div>
           </div>
         )}
       </>
@@ -50,15 +70,20 @@ function Media({ m }: { m: Msg }) {
   if (m.kind === "audio") return <audio controls preload="metadata" src={url} className="h-10 w-[260px] max-w-full" />;
   if (m.kind === "video") return <video controls preload="metadata" src={url} className="max-h-80 w-full max-w-[330px] rounded-md bg-black" />;
   return (
-    <a href={url} target="_blank" rel="noreferrer" download={m.media_name ?? undefined}
-      className="flex min-w-[220px] items-center gap-3 rounded-md bg-black/[0.04] p-3 hover:bg-black/[0.07] dark:bg-white/[0.06] dark:hover:bg-white/[0.1]">
-      <FileText size={30} className="shrink-0 text-[#e2574c]" />
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-[14px]">{m.media_name ?? "Document"}</div>
-        <div className="text-[11px] uppercase wa-sub">{(m.media_name?.split(".").pop() ?? m.media_mime?.split("/").pop() ?? "file").slice(0, 6)}</div>
-      </div>
-      <Download size={18} className="shrink-0 wa-sub" />
-    </a>
+    <div className="flex min-w-[220px] items-center gap-2 rounded-md bg-black/[0.04] p-2 dark:bg-white/[0.06]">
+      <a href={url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}
+        className="flex min-w-0 flex-1 items-center gap-3 rounded p-1 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]">
+        <FileText size={30} className="shrink-0 text-[#e2574c]" />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[14px]">{m.media_name ?? "Document"}</div>
+          <div className="text-[11px] uppercase wa-sub">{(m.media_name?.split(".").pop() ?? m.media_mime?.split("/").pop() ?? "file").slice(0, 6)}</div>
+        </div>
+      </a>
+      <button type="button" onClick={(e) => { e.stopPropagation(); if (m.media_path) downloadMedia(m.media_path, m.media_name); }}
+        aria-label="Download" className="wa-nano wa-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full wa-sub hover:bg-black/[0.06] dark:hover:bg-white/[0.08]">
+        <Download size={16} />
+      </button>
+    </div>
   );
 }
 
@@ -69,36 +94,62 @@ type Props = {
   reaction?: string | null;
   onReply?: (m: Msg) => void;
   onJump?: (waId: string) => void;
+  /** H332: delete for us (hidden from the inbox) */
+  onDelete?: (m: Msg) => void;
 };
 
-function BubbleInner({ m, tail, quoted, reaction, onReply, onJump }: Props) {
+function BubbleInner({ m, tail, quoted, reaction, onReply, onJump, onDelete }: Props) {
   const out = m.dir === "out";
   const status = m.pending ? "pending" : m.status;
   const media = ["image", "sticker", "audio", "video", "document"].includes(m.kind);
   const text = m.body ?? "";
-  const [menu, setMenu] = useState(false);
+  /* "Copied" / "Saving…" for a moment after a press. */
+  const [note, setNote] = useState<string | null>(null);
+  /* Phones have no hover, so the Reply / Copy / Download buttons were never
+     reachable there. A tap on the message shows them; a second tap (or 4 s)
+     hides them. A computer still gets them on hover as well. */
+  const [acts, setActs] = useState(false);
+  useEffect(() => { if (!acts) return; const t = setTimeout(() => setActs(false), 4000); return () => clearTimeout(t); }, [acts]);
+  const say = (t: string) => { setNote(t); setTimeout(() => setNote((x) => (x === t ? null : x)), 1100); };
+  const canSave = media && !!m.media_path;
 
   return (
     <div className={`group flex ${out ? "justify-end wa-out" : "justify-start wa-in"} ${tail ? "wa-tail mt-[10px]" : "mt-[2px]"} px-[5%] md:px-[7%]`}
       data-wa={m.wa_id ?? undefined}>
       <div className="relative flex max-w-full flex-col items-stretch" style={{ alignItems: out ? "flex-end" : "flex-start" }}>
-        <div className={`wa-bubble ${m.pending ? "" : "wa-pop"} ${reaction ? "mb-3" : ""}`}>
-          {/* hover menu: reply / copy */}
-          <div className={`absolute top-1 ${out ? "-left-16" : "-right-16"} z-10 hidden gap-1 group-hover:flex`}>
+        <div className={`wa-bubble ${m.pending ? "" : "wa-pop"} ${reaction ? "mb-3" : ""}`}
+          onClick={(e) => { if ((e.target as HTMLElement).closest("a,button,audio,video")) return; setActs((v) => !v); }}>
+          {/* reply / copy / download — tap on a phone, hover on a computer */}
+          <div className={`wa-acts absolute -top-4 ${out ? "right-1" : "left-1"} z-10 gap-1 ${acts ? "flex" : "hidden md:group-hover:flex"}`}>
             {onReply && m.wa_id && !m.pending && (
-              <button type="button" onClick={() => onReply(m)} aria-label="Reply"
-                className="wa-press flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-[#54656f] shadow-sm dark:bg-[#233138] dark:text-[#aebac1]">
-                <Reply size={14} />
+              <button type="button" onClick={(e) => { e.stopPropagation(); setActs(false); onReply(m); }} aria-label="Reply" title="Reply"
+                className="wa-nano wa-press flex h-7 w-7 items-center justify-center rounded-full">
+                <Reply size={13} />
               </button>
             )}
             {text && (
-              <button type="button" onClick={() => { navigator.clipboard?.writeText(text); setMenu(true); setTimeout(() => setMenu(false), 900); }} aria-label="Copy"
-                className="wa-press flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-[#54656f] shadow-sm dark:bg-[#233138] dark:text-[#aebac1]">
-                <Copy size={13} />
+              <button type="button" aria-label="Copy" title="Copy"
+                onClick={async (e) => { e.stopPropagation(); say((await copyText(text)) ? "Copied" : "Could not copy"); setActs(false); }}
+                className="wa-nano wa-press flex h-7 w-7 items-center justify-center rounded-full">
+                <Copy size={12} />
+              </button>
+            )}
+            {canSave && (
+              <button type="button" aria-label="Download" title="Download"
+                onClick={async (e) => { e.stopPropagation(); say("Saving…"); const ok = await downloadMedia(m.media_path!, m.media_name); if (!ok) say("Could not download"); setActs(false); }}
+                className="wa-nano wa-press flex h-7 w-7 items-center justify-center rounded-full">
+                <Download size={12} />
+              </button>
+            )}
+            {onDelete && !m.pending && m.id > 0 && (
+              <button type="button" aria-label="Delete" title="Delete for us"
+                onClick={(e) => { e.stopPropagation(); setActs(false); onDelete(m); }}
+                className="wa-nano wa-press flex h-7 w-7 items-center justify-center rounded-full !text-[#ea0038]">
+                <Trash2 size={12} />
               </button>
             )}
           </div>
-          {menu && <div className="wa-fade absolute -top-7 left-1/2 -translate-x-1/2 rounded bg-black/75 px-2 py-0.5 text-[11px] text-white">Copied</div>}
+          {note && <div className="wa-fade absolute -top-9 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/80 px-2.5 py-0.5 text-[11px] text-white">{note}</div>}
 
           <div className={media && !text ? "p-[3px]" : "px-[7px] pb-[6px] pt-[6px]"}>
             {out && m.sent_by_name && (
