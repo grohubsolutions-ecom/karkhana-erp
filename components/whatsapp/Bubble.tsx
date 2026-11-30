@@ -5,7 +5,7 @@
    it answers, its reaction, its time and its ticks. */
 
 import { memo, useEffect, useState } from "react";
-import { FileText, MapPin, Reply, Copy, Download, Bot, AlertCircle, Loader2, X, Trash2 } from "lucide-react";
+import { FileText, MapPin, Reply, Copy, Download, Bot, AlertCircle, Loader2, X, Trash2, Phone } from "lucide-react";
 import { type Msg, Ticks, bubbleTime, mediaUrl, RichText, copyText, downloadMedia } from "./waShared";
 
 function useMedia(path: string | null) {
@@ -96,9 +96,13 @@ type Props = {
   onJump?: (waId: string) => void;
   /** H334: delete for us (hidden from the inbox) */
   onDelete?: (m: Msg) => void;
+  /** 30 Nov 2026: emoji reaction on a customer's message ("" removes it) */
+  onReact?: (m: Msg, emoji: string) => void;
 };
 
-function BubbleInner({ m, tail, quoted, reaction, onReply, onJump, onDelete }: Props) {
+const REACT = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+
+function BubbleInner({ m, tail, quoted, reaction, onReply, onJump, onDelete, onReact }: Props) {
   const out = m.dir === "out";
   const status = m.pending ? "pending" : m.status;
   const media = ["image", "sticker", "audio", "video", "document"].includes(m.kind);
@@ -120,7 +124,7 @@ function BubbleInner({ m, tail, quoted, reaction, onReply, onJump, onDelete }: P
         <div className={`wa-bubble ${m.pending ? "" : "wa-pop"} ${reaction ? "mb-3" : ""}`}
           onClick={(e) => { if ((e.target as HTMLElement).closest("a,button,audio,video")) return; setActs((v) => !v); }}>
           {/* reply / copy / download — tap on a phone, hover on a computer */}
-          <div className={`wa-acts absolute -top-4 ${out ? "right-1" : "left-1"} z-10 gap-1 ${acts ? "flex" : "hidden md:group-hover:flex"}`}>
+          <div className={`wa-acts absolute ${acts && onReact && !out && m.wa_id ? "-bottom-4" : "-top-4"} ${out ? "right-1" : "left-1"} z-10 gap-1 ${acts ? "flex" : "hidden md:group-hover:flex"}`}>
             {onReply && m.wa_id && !m.pending && (
               <button type="button" onClick={(e) => { e.stopPropagation(); setActs(false); onReply(m); }} aria-label="Reply" title="Reply"
                 className="wa-nano wa-press flex h-7 w-7 items-center justify-center rounded-full">
@@ -149,6 +153,18 @@ function BubbleInner({ m, tail, quoted, reaction, onReply, onJump, onDelete }: P
               </button>
             )}
           </div>
+          {/* the reaction strip, like holding a message on a phone */}
+          {acts && onReact && !out && m.wa_id && !m.pending && (
+            <div className="wa-acts wa-react absolute -top-[52px] left-0 z-20 flex gap-0.5 rounded-full px-1.5 py-1">
+              {REACT.map((e) => (
+                <button key={e} type="button" aria-label={`React ${e}`}
+                  onClick={(ev) => { ev.stopPropagation(); setActs(false); onReact(m, reaction === e ? "" : e); }}
+                  className={`wa-nano wa-press flex h-9 w-9 items-center justify-center rounded-full text-[21px] transition-transform hover:scale-125 ${reaction === e ? "bg-black/10 dark:bg-white/15" : ""}`}>
+                  {e}
+                </button>
+              ))}
+            </div>
+          )}
           {note && <div className="wa-fade absolute -top-9 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/80 px-2.5 py-0.5 text-[11px] text-white">{note}</div>}
 
           <div className={media && !text ? "p-[3px]" : "px-[7px] pb-[6px] pt-[6px]"}>
@@ -177,6 +193,23 @@ function BubbleInner({ m, tail, quoted, reaction, onReply, onJump, onDelete }: P
               </a>
             )}
 
+            {/* a contact card: call or copy the number in one tap */}
+            {m.kind === "contacts" && (() => {
+              const num = (text.match(/\+?\d[\d\s-]{8,}/) ?? [""])[0].replace(/[\s-]/g, "");
+              return num ? (
+                <div className="mb-1 flex gap-1.5">
+                  <a href={`tel:${num}`} onClick={(e) => e.stopPropagation()}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-md bg-black/[0.04] py-1.5 text-[12.5px] font-medium text-[#008069] dark:bg-white/[0.06] dark:text-[#06cf9c]">
+                    <Phone size={14} /> Call
+                  </a>
+                  <button type="button" onClick={async (e) => { e.stopPropagation(); say((await copyText(num)) ? "Number copied" : "Could not copy"); }}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-md bg-black/[0.04] py-1.5 text-[12.5px] font-medium text-[#008069] dark:bg-white/[0.06] dark:text-[#06cf9c]">
+                    <Copy size={13} /> Copy number
+                  </button>
+                </div>
+              ) : null;
+            })()}
+
             {text && (
               <div className={`whitespace-pre-wrap break-words ${media ? "px-[4px] pt-1" : ""}`}>
                 {m.kind === "button" && <span className="mr-1 inline-block rounded bg-[#06cf9c]/15 px-1.5 text-[11px] font-medium text-[#008069] dark:text-[#06cf9c]">Tapped</span>}
@@ -196,7 +229,7 @@ function BubbleInner({ m, tail, quoted, reaction, onReply, onJump, onDelete }: P
         </div>
 
         {/* template quick-reply buttons, shown as WhatsApp shows them */}
-        {m.kind === "template" && Array.isArray(m.buttons) && m.buttons.length > 0 && (
+        {(m.kind === "template" || m.kind === "interactive") && Array.isArray(m.buttons) && m.buttons.length > 0 && (
           <div className="mt-[2px] flex w-full flex-col gap-[2px]" style={{ maxWidth: "min(78%, 560px)", minWidth: "100%" }}>
             {m.buttons.map((b) => (
               <div key={b} className="wa-tplbtn flex items-center justify-center gap-1.5 rounded-[7.5px] py-2 text-[14px]">

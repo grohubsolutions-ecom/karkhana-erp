@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { usePermissions } from "@/lib/usePermissions";
-import { isCallingOnly } from "@/components/hubNav";
+import { isCallingOnly, isPortalOnly } from "@/components/hubNav";
 import OnlineSidebar, { SidebarTab } from "@/components/OnlineSidebar";
 import { HubTopBar, HubTabBar } from "@/components/HubPhoneChrome";
 import HubSessionGuard from "@/components/HubSessionGuard";
@@ -46,6 +46,15 @@ export default function OnlineLayout({ children }: { children: React.ReactNode }
   useEffect(() => {
     if (callingOnly && !path.startsWith("/online/calling") && !path.startsWith("/online/whatsapp")) router.replace("/online/calling");
   }, [callingOnly, path, router]);
+  /* 30 Nov 2026: portal-only staff keep their WhatsApp inside their portal.
+     The Hub front door and the WhatsApp page send them there; any other Hub
+     page they can open (Articles) still opens as before. */
+  const portalOnly = ready && !callingOnly && isPortalOnly(can);
+  useEffect(() => {
+    if (!portalOnly) return;
+    if (path === "/online" || path === "/online/") router.replace("/me");
+    else if (path.startsWith("/online/whatsapp")) router.replace("/me?tab=whatsapp");
+  }, [portalOnly, path, router]);
   useEffect(() => { setMenu(false); }, [path]);
   useEffect(() => {
     if (!menu) return;

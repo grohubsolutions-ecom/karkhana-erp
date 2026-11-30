@@ -186,7 +186,12 @@ function describe(m: Record<string, any>) {
       return { kind: "location", body: [l.name, l.address, `${l.latitude},${l.longitude}`].filter(Boolean).join(" · ") };
     }
     case "reaction": return { kind: "reaction", body: String(m.reaction?.emoji ?? "") };
-    case "contacts": return { kind: "text", body: "👤 " + (m.contacts?.[0]?.name?.formatted_name ?? "Contact") };
+    /* 30 Nov 2026: keep the number too, so staff can copy or call it. */
+    case "contacts": {
+      const c = m.contacts?.[0] ?? {};
+      const nums = (c.phones ?? []).map((p: { phone?: string; wa_id?: string }) => p.phone ?? (p.wa_id ? "+" + p.wa_id : "")).filter(Boolean);
+      return { kind: "contacts", body: ["👤 " + (c.name?.formatted_name ?? "Contact"), ...nums].join("\n") };
+    }
     default: return { kind: "unsupported", body: `[${t}]` };
   }
 }

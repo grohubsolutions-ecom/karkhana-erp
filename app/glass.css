@@ -158,3 +158,40 @@ html:not(.dark) select.bg-surface, html:not(.dark) textarea.bg-surface {
 @media (prefers-reduced-motion: reduce) {
   .hub-tabbar, .rt-tabbar, .hub-tabbar *, .rt-tabbar *, .seg-on { animation: none !important; }
 }
+
+/* ═══ 30 Nov 2026 — THE EMPLOYEE PORTAL AS A PHONE APP ══════════════════════
+   /me's bottom bar: the same floating glass capsule as the Hub's phone bar,
+   with a glowing drop under the open tab. */
+.me-tabbar {
+  -webkit-backdrop-filter: blur(22px) saturate(1.8);
+  backdrop-filter: blur(22px) saturate(1.8);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  background-color: rgba(255, 255, 255, 0.62);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 18px 40px -16px rgba(40, 32, 24, 0.45);
+}
+html.dark .me-tabbar {
+  border-color: rgba(255, 255, 255, 0.10);
+  background-color: rgba(30, 26, 21, 0.66);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 40px -16px rgba(0, 0, 0, 0.85);
+}
+.me-tab-on {
+  color: #0f172a;
+  background: linear-gradient(180deg, rgba(166, 192, 230, 0.95), rgba(127, 163, 220, 0.75));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 14px -4px rgba(127, 163, 220, 0.75);
+  animation: glass-drop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+}
+html.dark .me-tab-on {
+  color: #fff;
+  background: linear-gradient(180deg, rgba(166, 192, 230, 0.45), rgba(127, 163, 220, 0.25));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 16px -6px rgba(127, 163, 220, 0.6);
+}
+/* the slim top bar: frosted, like the Hub's */
+.me-bar {
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
+}
+/* the WhatsApp inbox inside the portal: its filter dock floats above the
+   portal's bottom bar, not the Hub's */
+.me-app .wa-embedded .wa-dock { bottom: calc(82px + env(safe-area-inset-bottom)) !important; }
+@media (min-width: 768px) { .me-app .wa-embedded .wa-dock { bottom: auto; } }
+@media (prefers-reduced-motion: reduce) { .me-tab-on { animation: none; } }

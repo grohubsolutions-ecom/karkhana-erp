@@ -11,6 +11,13 @@
 //   template  { phone, template, language, params[], preview }
 //   media     { phone, base64, mime, filename, caption? }   image / video / audio / document
 //   read      { phone }               blue ticks on the customer's side
+//   typing    { phone }               "typing…" on the customer's phone (≤25 s, or until we send)   (30 Nov 2026)
+//   react     { phone, wa_id, emoji } emoji reaction on one of the customer's messages ("" removes it)
+//   location  { phone, latitude, longitude, name?, address? }   a pin they can open in Maps
+//   location_request { phone, text }  a "Send location" button — their reply arrives as a location
+//   contact   { phone, name, number, org? }  a contact card they can save in one tap
+//   buttons   { phone, text, buttons[1-3], footer? }   up to 3 tap-to-answer buttons
+//   link      { phone, text, label, url, footer? }    one button that opens a link
 //   profiles                          each store's real sending number, name, quality and public profile (from Meta)
 //   profile_update { store, about?, description?, email?, address?, websites? }   needs hub.whatsapp.admin
 //
@@ -87,7 +94,7 @@ Deno.serve(async (req) => {
 
   const body = await req.json().catch(() => ({}));
   const action = String(body.action ?? "");
-  const need = action === "templates" || action === "read" || action === "profiles" ? "hub.whatsapp.view"
+  const need = action === "templates" || action === "read" || action === "typing" || action === "profiles" ? "hub.whatsapp.view"
     : action === "profile_update" ? "hub.whatsapp.admin" : "hub.whatsapp.reply";
   const { data: allowed } = await userDb.rpc("has_permission", { p_permission_code: need });
   if (allowed !== true) return json({ ok: false, error: "You don't have permission to do this on WhatsApp." }, 403);
@@ -188,6 +195,94 @@ Deno.serve(async (req) => {
         await meta(`${phoneId}/messages`, { messaging_product: "whatsapp", status: "read", message_id: last.wa_id }).catch(() => null);
       }
       return json({ ok: true });
+    }
+
+    // ── "typing…" (30 Nov 2026) ──────────────────────────────────────────
+    // Meta shows it on the customer's phone until we send, or for 25 s.
+    // It is tied to their last message and also marks it read.
+    if (action === "typing") {
+      if (!windowOpen) return json({ ok: true, skipped: "window_closed" });
+      const { data: last } = await admin.from("online_wa_messages").select("wa_id")
+        .eq("phone", phone).eq("dir", "in").not("wa_id", "is", null)
+        .order("at", { ascending: false }).limit(1).maybeSingle();
+      if (!last?.wa_id) return json({ ok: true, skipped: "no message" });
+      await meta(`${phoneId}/messages`, {
+        messaging_product: "whatsapp", status: "read", message_id: last.wa_id, typing_indicator: { type: "text" },
+      }).catch(() => null);
+      return json({ ok: true });
+    }
+
+    // Everything below writes to the customer, so the 24-hour rule applies.
+    const send = async (type: string, obj: Record<string, unknown>, row: Record<string, unknown>) => {
+      if (!windowOpen) return json({ ok: false, error: "window_closed" }, 409);
+      const r = await meta(`${phoneId}/messages`, { messaging_product: "whatsapp", recipient_type: "individual", to: phone, type, [type]: obj });
+      const saved = await record({ ...row, wa_id: r?.messages?.[0]?.id ?? null });
+      return json({ ok: true, message: saved });
+    };
+    const clip = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
+
+    // ── emoji reaction on a customer's message ───────────────────────────
+    if (action === "react") {
+      const target = clip(body.wa_id, 200);
+      if (!target) return json({ ok: false, error: "which message?" }, 400);
+      const emoji = clip(body.emoji, 16);
+      return send("reaction", { message_id: target, emoji }, { kind: "reaction", body: emoji || null, reply_to: target });
+    }
+
+    // ── a pin on the map ─────────────────────────────────────────────────
+    if (action === "location") {
+      const lat = Number(body.latitude), lng = Number(body.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return json({ ok: false, error: "no location" }, 400);
+      const name = clip(body.name, 100), address = clip(body.address, 300);
+      const obj: Record<string, unknown> = { latitude: lat, longitude: lng };
+      if (name) obj.name = name;
+      if (address) obj.address = address;
+      return send("location", obj, { kind: "location", body: [name, address, `${lat},${lng}`].filter(Boolean).join(" · ") });
+    }
+
+    // ── ask for their location ───────────────────────────────────────────
+    if (action === "location_request") {
+      const text = clip(body.text, 1024) || "Please share your location so the rider can find you.";
+      return send("interactive", { type: "location_request_message", body: { text }, action: { name: "send_location" } },
+        { kind: "interactive", body: text, buttons: ["📍 Send location"] });
+    }
+
+    // ── a contact card ───────────────────────────────────────────────────
+    if (action === "contact") {
+      const name = clip(body.name, 100);
+      const num = cleanPhone(body.number);
+      if (!name || !num) return json({ ok: false, error: "name and number are needed" }, 400);
+      const parts = name.split(/\s+/);
+      const c: Record<string, unknown> = {
+        name: { formatted_name: name, first_name: parts[0], ...(parts.length > 1 ? { last_name: parts.slice(1).join(" ") } : {}) },
+        phones: [{ phone: "+" + num, type: "WORK", wa_id: num }],
+      };
+      if (body.org) c.org = { company: clip(body.org, 100) };
+      return send("contacts", [c] as unknown as Record<string, unknown>, { kind: "contacts", body: `👤 ${name}\n+${num}` });
+    }
+
+    // ── up to three answer buttons ───────────────────────────────────────
+    if (action === "buttons") {
+      const text = clip(body.text, 1024);
+      const labels = (Array.isArray(body.buttons) ? body.buttons : []).map((b: unknown) => clip(b, 20)).filter(Boolean).slice(0, 3);
+      if (!text || !labels.length) return json({ ok: false, error: "write the question and at least one button" }, 400);
+      const obj: Record<string, unknown> = {
+        type: "button", body: { text },
+        action: { buttons: labels.map((t: string, i: number) => ({ type: "reply", reply: { id: `btn_${i}_${Date.now()}`, title: t } })) },
+      };
+      const footer = clip(body.footer, 60);
+      if (footer) obj.footer = { text: footer };
+      return send("interactive", obj, { kind: "interactive", body: text, buttons: labels });
+    }
+
+    // ── one link button ──────────────────────────────────────────────────
+    if (action === "link") {
+      const text = clip(body.text, 1024), label = clip(body.label, 20), url = clip(body.url, 2000);
+      if (!text || !label || !/^https?:\/\//.test(url)) return json({ ok: false, error: "text, button name and a full https:// link are needed" }, 400);
+      const obj: Record<string, unknown> = { type: "cta_url", body: { text }, action: { name: "cta_url", parameters: { display_text: label, url } } };
+      const footer = clip(body.footer, 60);
+      if (footer) obj.footer = { text: footer };
+      return send("interactive", obj, { kind: "interactive", body: `${text}\n${url}`, buttons: [`🔗 ${label}`] });
     }
 
     // ── free text ────────────────────────────────────────────────────────

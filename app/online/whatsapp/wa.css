@@ -282,3 +282,22 @@ html.hub .hub-clip a.wa-nano { min-height: 0; }
 }
 @keyframes wa-bar { to { height: 100%; } }
 @media (prefers-reduced-motion: reduce) { .wa-voice-bars i { animation: none; height: 60%; } }
+
+/* the emoji reaction strip over a message */
+.wa-react {
+  background: var(--wa-panel);
+  box-shadow: 0 8px 24px -8px rgba(11, 20, 26, 0.45), 0 0 0 1px rgba(11, 20, 26, 0.06);
+  animation: wa-pop 0.18s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+}
+
+/* Phones: the filter bar is pinned just above the bottom tab bar (the Hub's,
+   or the portal's), whatever the length of the list, and the list keeps room
+   for it so the last chat is never hidden behind it. */
+@media (max-width: 767.98px) {
+  .wa-dock {
+    position: fixed !important; left: 8px; right: 8px;
+    bottom: calc(78px + env(safe-area-inset-bottom)) !important;
+    padding: 0 !important;
+  }
+  .wa-list { padding-bottom: 64px; }
+}

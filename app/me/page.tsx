@@ -20,10 +20,17 @@
  *   from the browser console.
  */
 import { useCallback, useEffect, useState } from "react";
-import { CalendarDays, HandCoins, Wallet, Loader2, AlertTriangle, LogOut, Eye, EyeOff, Clock, MessageCircle } from "lucide-react";
+import { CalendarDays, HandCoins, Wallet, Loader2, AlertTriangle, LogOut, Eye, EyeOff, Clock, MessageCircle, Briefcase, Undo2, PhoneCall } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import MyWork from "@/components/MyWork";
+/* 30 Nov 2026: the WhatsApp inbox inside the portal. Loaded only when the tab
+   is opened, so the wage and work tabs stay as quick to open as before. */
+const Inbox = dynamic(() => import("@/components/whatsapp/Inbox"), {
+  ssr: false,
+  loading: () => <div className="flex justify-center py-16"><Loader2 size={20} className="animate-spin text-muted" /></div>,
+});
 import MyPendingReturns from "@/components/MyPendingReturns";
 import FirstAttemptDesk from "@/components/FirstAttemptDesk";
 import ReturnsTrend from "@/components/ReturnsTrend";
@@ -99,7 +106,16 @@ export default function MyPortal() {
      main job: Delivery Under Review for whoever works that desk, My work for
      everyone else. Work first because it is the half that changes during the
      day; the wage figure has not moved since last night. */
-  const [tab, setTab] = useState<"work" | "pay" | "returns" | "attempt" | null>(null);
+  const [tab, setTab] = useState<"work" | "pay" | "returns" | "attempt" | "wa" | null>(null);
+  /* /me?tab=whatsapp|returns|pay|work opens that tab (the Hub's WhatsApp
+     page sends portal-only staff here). */
+  useEffect(() => {
+    try {
+      const t = new URLSearchParams(window.location.search).get("tab");
+      const map: Record<string, "work" | "pay" | "returns" | "attempt" | "wa"> = { whatsapp: "wa", wa: "wa", returns: "returns", pay: "pay", attendance: "pay", work: "work", review: "attempt" };
+      if (t && map[t]) setTab(map[t]);
+    } catch { /* ignore */ }
+  }, []);
   /* TWO TABS ARE NOT FOR EVERYONE.
      Each is one person's job and appears only for whoever holds its key:
      'returns.print' is Abdul Rehman's printed returns sheet, 'returns.rescue'
@@ -145,7 +161,34 @@ export default function MyPortal() {
     ]).then(([p, r, w]) => setPerms({ returns: p.data === true, rescue: r.data === true, wa: w.data === true }))
       .catch(() => setPerms({ returns: false, rescue: false }));
   }, []);
-  const shown = tab ?? (canRescue ? "attempt" : "work");
+  /* Opens on the person's main job: the Under Review desk, else the WhatsApp
+     inbox for whoever answers customers, else My work. */
+  const canWa = perms?.wa === true;
+  const shown = tab ?? (canRescue ? "attempt" : canWa ? "wa" : "work");
+
+  /* Unread WhatsApp chats, for the badge on the WhatsApp tab — checked every
+     minute while the portal is open. */
+  const [waUnread, setWaUnread] = useState(0);
+  useEffect(() => {
+    if (!canWa || !supabase) return;
+    let live = true;
+    const tick = () => supabase!.from("online_wa_chats").select("phone", { count: "exact", head: true })
+      .gt("unread", 0).eq("archived", false).then(({ count }) => { if (live) setWaUnread(count ?? 0); });
+    tick();
+    const t = setInterval(tick, 60e3);
+    return () => { live = false; clearInterval(t); };
+  }, [canWa]);
+
+  /* The portal's sections, in the order they matter to the person. The same
+     list draws the tabs on a computer and the bottom bar on a phone. */
+  type TabKey = "work" | "pay" | "returns" | "attempt" | "wa";
+  const TABS: { key: TabKey; label: string; short: string; Icon: typeof Wallet; badge?: number | null; hot?: boolean }[] = [
+    ...(canRescue ? [{ key: "attempt" as const, label: "Delivery Under Review", short: "Review", Icon: PhoneCall, badge: rescueCount, hot: (rescueCount ?? 0) > 0 }] : []),
+    ...(canWa ? [{ key: "wa" as const, label: "WhatsApp", short: "WhatsApp", Icon: MessageCircle, badge: waUnread || null, hot: waUnread > 0 }] : []),
+    { key: "work" as const, label: "My Work", short: "Work", Icon: Briefcase },
+    ...(canReturns ? [{ key: "returns" as const, label: "Pending Returns", short: "Returns", Icon: Undo2 }] : []),
+    { key: "pay" as const, label: "Attendance & Pay", short: "Attendance", Icon: Wallet },
+  ];
 
   const load = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase) { setLoading(false); return; }
@@ -227,7 +270,7 @@ export default function MyPortal() {
   }
 
   return (
-    <div className="hub-clip min-h-screen bg-canvas pb-[calc(64px+env(safe-area-inset-bottom))] dark:bg-[#17140f]">
+    <div className="me-app hub-clip min-h-screen bg-canvas pb-[calc(84px+env(safe-area-inset-bottom))] dark:bg-[#17140f] md:pb-10">
       {/* Staff sign in less often than the office and leave the tab open for
           days — the likeliest place for a sign-in to go stale unnoticed. */}
       <HubSessionGuard />
@@ -238,6 +281,30 @@ export default function MyPortal() {
           the amount share one dark field at the top — the single bold thing on
           the page. Everything below stays light and ruled, which is what makes
           this read as a document rather than a wall of cards. */}
+      {shown !== "pay" && (
+        /* THE SLIM BAR — on every tab but pay. Work, returns and WhatsApp
+           want the screen; the wage band would push them below the fold. */
+        <header className="me-bar sticky top-0 z-40 bg-ink text-white dark:bg-[#221d17]">
+          <div className={`mx-auto flex h-14 items-center gap-3 px-4 pt-[env(safe-area-inset-top)] sm:px-6 ${shown === "wa" ? "max-w-[1400px]" : "max-w-5xl"}`} style={{ boxSizing: "content-box" }}>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-[14px] font-bold">
+              {(tc(me.name) || "?").split(" ").map((w) => w[0]).slice(0, 2).join("")}
+            </span>
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="truncate text-[15px] font-bold">{tc(me.name)}</div>
+              <div className="truncate text-[11.5px] text-white/60">{TABS.find((t) => t.key === shown)?.label} · {tc(me.department) || "Employee"}</div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <PushToggle dark />
+              <HubBell dark size="lg" />
+              <button onClick={signOut} aria-label="Sign out"
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 text-white/70 transition hover:bg-white/10 hover:text-white">
+                <LogOut size={16} />
+              </button>
+            </div>
+          </div>
+        </header>
+      )}
+      {shown === "pay" && (
       <header className="bg-ink text-white dark:bg-[#221d17]">
         <div className="mx-auto max-w-5xl px-4 pb-7 pt-[calc(20px+env(safe-area-inset-top))] sm:px-6 sm:pb-9 sm:pt-7">
 
@@ -322,6 +389,7 @@ export default function MyPortal() {
           </div>
         </div>
       </header>
+      )}
 
       {/* Two columns on a desktop, stacked on a phone. The order is the order
           somebody reads in: the money first, then the days behind it, then the
@@ -336,47 +404,32 @@ export default function MyPortal() {
           first and the portal opens on it.
           The same tabs on a phone and on a desktop — there is no third layout
           to keep in step. */}
-      <div className="mx-auto -mt-4 max-w-5xl px-4 sm:px-6">
+      <div className={`mx-auto px-4 sm:px-6 ${shown === "pay" ? "-mt-4" : "mt-3 sm:mt-4"} ${shown === "wa" ? "max-w-[1400px] px-0 sm:px-6" : "max-w-5xl"}`}>
         {/* Two to a row on a phone. With four tabs a single row ran 170px past
             the edge of a 390px screen and the last two could not be reached;
             a lone last tab takes the whole width rather than sitting half-empty. */}
+        {/* On a computer: the sections as tabs along the top. On a phone they
+            are the bottom bar instead (below), the way phone apps are. */}
         <div role="tablist" aria-label="Your portal"
-          className="mb-4 grid w-full grid-cols-2 gap-1 rounded-[24px] bg-panel p-1 [&>button:last-child:nth-child(odd)]:col-span-2 dark:bg-white/[0.06] sm:flex sm:w-max sm:rounded-full">
-          {([...(canRescue ? [["attempt", "Delivery Under Review"] as const] : []),
-             ["work", "My Work"] as const, ["pay", "Attendance & Pay"] as const,
-             ...(canReturns ? [["returns", "Pending Returns"] as const] : [])]).map(([key, label]) => (
+          className="mb-4 hidden w-max gap-1 rounded-full bg-panel p-1 dark:bg-white/[0.06] md:flex">
+          {TABS.map(({ key, label, Icon, badge, hot }) => (
             <button key={key} role="tab" aria-selected={shown === key} onClick={() => setTab(key)}
-              className={`h-11 min-w-0 flex-1 truncate rounded-full px-3 text-[13.5px] font-semibold transition sm:h-auto sm:flex-none sm:whitespace-nowrap sm:px-5 sm:py-2 sm:text-[13px] ${
+              className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-[13px] font-semibold transition ${
                 shown === key ? "bg-ink text-white shadow-soft dark:bg-white dark:text-[#141414]"
                               : "text-muted hover:text-ink dark:text-[#a89f93] dark:hover:text-white"}`}>
-              {/* The one long name gets a short form on a phone, where two tabs
-                  share a row and it would otherwise be cut mid-word. The count
-                  is what is waiting on the desk right now — red while there is
-                  anything, so it is seen from the other tabs too. */}
-              {key === "attempt"
-                ? <>
-                    <span className="sm:hidden">Under Review</span><span className="hidden sm:inline">{label}</span>
-                    {rescueCount != null && (
-                      <span className={`ml-1.5 inline-block min-w-[20px] rounded-full px-1.5 text-center text-[11px] font-bold leading-[18px] tabular-nums ${
-                        rescueCount > 0 ? "bg-[#E5786B] text-white"
-                        : shown === key ? "bg-white/20 dark:bg-black/10" : "bg-black/[0.06] dark:bg-white/10"}`}>
-                        {rescueCount}
-                      </span>
-                    )}
-                  </>
-                : label}
+              <Icon size={15} /> {label}
+              {badge != null && (
+                <span className={`ml-0.5 inline-block min-w-[20px] rounded-full px-1.5 text-center text-[11px] font-bold leading-[18px] tabular-nums ${
+                  hot ? (key === "wa" ? "bg-[#25d366] text-white" : "bg-[#E5786B] text-white")
+                  : shown === key ? "bg-white/20 dark:bg-black/10" : "bg-black/[0.06] dark:bg-white/10"}`}>
+                  {badge}
+                </span>
+              )}
             </button>
           ))}
-          {/* WhatsApp is a page of its own (three columns, live), so this tab
-              opens it rather than squeezing it in here. Its sidebar and the
-              phone's More sheet both lead back to My Page. */}
-          {perms?.wa && (
-            <button type="button" onClick={() => router.push("/online/whatsapp")}
-              className="flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 truncate rounded-full px-3 text-[13.5px] font-semibold text-[#008069] transition hover:opacity-80 dark:text-[#06cf9c] sm:h-auto sm:flex-none sm:whitespace-nowrap sm:px-5 sm:py-2 sm:text-[13px]">
-              <MessageCircle size={15} /> WhatsApp
-            </button>
-          )}
         </div>
+
+        {shown === "wa" && canWa && <Inbox embedded />}
 
         {shown === "work" && <MyWork />}
 
@@ -638,6 +691,27 @@ export default function MyPortal() {
           {" "}Something look wrong? Speak to whoever marks attendance for your department.
         </p>
       </div>
+      {/* THE BOTTOM BAR — a phone app's tabs, under the thumb. Hidden while
+          a WhatsApp chat is open (the chat covers the screen, as on a phone). */}
+      <nav aria-label="Your portal" className="me-tabbar fixed inset-x-2 bottom-[calc(8px+env(safe-area-inset-bottom))] z-50 flex rounded-[26px] p-1.5 md:hidden">
+        {TABS.map(({ key, short, Icon, badge, hot }) => {
+          const on = shown === key;
+          return (
+            <button key={key} type="button" onClick={() => { setTab(key); window.scrollTo({ top: 0 }); }} aria-current={on ? "page" : undefined}
+              className="relative flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[20px] py-1.5 text-[10.5px] font-semibold transition active:scale-95">
+              <span className={`relative flex h-8 w-12 items-center justify-center rounded-full transition ${on ? "me-tab-on" : "text-muted dark:text-[#a89f93]"}`}>
+                <Icon size={19} />
+                {badge != null && badge > 0 && (
+                  <span className={`absolute -right-1 -top-1 min-w-[18px] rounded-full px-1 text-center text-[10px] font-bold leading-[18px] text-white ${hot && key === "wa" ? "bg-[#25d366]" : "bg-[#E5786B]"}`}>
+                    {badge > 99 ? "99+" : badge}
+                  </span>
+                )}
+              </span>
+              <span className={`max-w-full truncate ${on ? "text-ink dark:text-white" : "text-muted dark:text-[#a89f93]"}`}>{short}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }

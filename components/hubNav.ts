@@ -80,6 +80,22 @@ export function isCallingOnly(can: (req: string[] | null) => boolean): boolean {
   return can(["hub.calling.work"]) && !can(OTHER_HUB);
 }
 
+/* PORTAL-ONLY STAFF (30 Nov 2026).
+   Someone whose Hub access is only the work that lives in their own portal —
+   the WhatsApp inbox, the printed returns sheet, the Delivery Under Review
+   desk — and none of the office's screens. Rehman is the case: given
+   WhatsApp, his login started opening a near-empty Hub instead of his
+   portal (work, returns, WhatsApp, attendance). Such a login opens /me. */
+const OFFICE_HUB = [
+  "hub.dashboard.view", "hub.orders.view", "hub.orders.manage", "hub.logistics.view", "hub.logistics.manage",
+  "hub.finance.view", "hub.finance.manage", "hub.attendance.view", "hub.attendance.manage",
+  "hub.articles.view", "hub.articles.manage", "hub.calling.work", "hub.calling.manage",
+  "hub.daraz.view", "hub.daraz.manage", "hub.whatsapp.admin",
+];
+export function isPortalOnly(can: (req: string[] | null) => boolean): boolean {
+  return !can(OFFICE_HUB);
+}
+
 export function visibleNav(can: (req: string[] | null) => boolean): HubNavItem[] {
   /* H330 — an agent may also hold the WhatsApp inbox; that is the only other
      place an agent-only login sees. */

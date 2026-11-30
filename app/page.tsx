@@ -7,6 +7,7 @@ import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import ThemeToggle from "@/components/ThemeToggle";
 import { usePermissions } from "@/lib/usePermissions";
 import { karkhanaLanding } from "@/lib/access";
+import { isPortalOnly } from "@/components/hubNav";
 import { clearBoot } from "@/lib/boot";
 
 const DEPARTMENTS = [
@@ -99,13 +100,21 @@ export default function DepartmentChooser() {
     if (onlyCalling) router.replace("/online/calling");
   }, [onlyCalling, router]);
 
+  /* ONE DOOR, NO LOBBY — for portal-only staff (30 Nov 2026). Their Hub
+     access is only work their own portal already shows (WhatsApp, returns
+     sheet, Under Review), so they open the portal, not a bare Hub. */
+  const onlyPortal = ready && visible.length === 1 && visible[0].href === "/online" && !onlyCalling && isPortalOnly(can);
+  useEffect(() => {
+    if (onlyPortal) router.replace("/me");
+  }, [onlyPortal, router]);
+
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
     supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user?.email ?? ""));
   }, []);
 
   /* Nothing to choose — do not flash a one-box chooser on the way through. */
-  if (onlyKarkhana || onlyWageDesk || onlyCalling) return <div className="min-h-screen bg-canvas dark:bg-[#17140f]" />;
+  if (onlyKarkhana || onlyWageDesk || onlyCalling || onlyPortal) return <div className="min-h-screen bg-canvas dark:bg-[#17140f]" />;
 
   async function signOut() {
     if (supabase) await supabase.auth.signOut();

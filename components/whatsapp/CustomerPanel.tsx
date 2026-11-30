@@ -5,9 +5,9 @@
    is answered without leaving WhatsApp. */
 
 import { useEffect, useState } from "react";
-import { X, Package, Truck, Loader2, Copy, Phone, Check } from "lucide-react";
+import { X, Package, Truck, Loader2, Copy, Phone, Check, FileText, Link2, Download, Play } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { type Chat, Avatar, STORE, displayName, prettyPhone, copyText } from "./waShared";
+import { type Chat, Avatar, STORE, displayName, prettyPhone, copyText, mediaUrl, downloadMedia } from "./waShared";
 
 export type CustOrder = {
   order_number: string; store_code: string; customer_name: string | null; city: string | null; address: string | null;
@@ -26,6 +26,70 @@ function CopyBtn({ text, label }: { text: string; label: string }) {
       className={`wa-nano wa-press inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${ok ? "text-[#008069] dark:text-[#06cf9c]" : "wa-sub"} hover:bg-black/5 dark:hover:bg-white/10`}>
       {ok ? <Check size={12} /> : <Copy size={12} />}
     </button>
+  );
+}
+
+/* ── MEDIA, LINKS AND DOCS (30 Nov 2026) ──────────────────────────────────
+   Everything shared in this chat, both ways, as WhatsApp's contact page
+   shows it: photos and videos as a grid, documents and links as lists. */
+type Shared = { id: number; kind: string; body: string | null; media_path: string | null; media_name: string | null; at: string };
+
+function Thumb({ s }: { s: Shared }) {
+  const [u, setU] = useState<string | null>(null);
+  useEffect(() => { let live = true; if (s.media_path) mediaUrl(s.media_path).then((x) => { if (live) setU(x); }); return () => { live = false; }; }, [s.media_path]);
+  return (
+    <a href={u ?? undefined} target="_blank" rel="noreferrer" className="relative block aspect-square overflow-hidden rounded-md bg-black/5 dark:bg-white/5">
+      {u && s.kind === "image" && /* eslint-disable-next-line @next/next/no-img-element */ <img src={u} alt="" loading="lazy" className="h-full w-full object-cover" />}
+      {s.kind === "video" && <span className="absolute inset-0 flex items-center justify-center text-white"><span className="rounded-full bg-black/45 p-2"><Play size={16} /></span></span>}
+    </a>
+  );
+}
+
+function SharedMedia({ phone }: { phone: string }) {
+  const [rows, setRows] = useState<Shared[] | null>(null);
+  const [tab, setTab] = useState<"media" | "docs" | "links">("media");
+  useEffect(() => {
+    let live = true;
+    supabase?.from("online_wa_messages").select("id,kind,body,media_path,media_name,at").eq("phone", phone)
+      .is("hidden_at", null).or("media_path.not.is.null,body.ilike.%http%").order("at", { ascending: false }).limit(150)
+      .then(({ data }) => { if (live) setRows((data ?? []) as Shared[]); });
+    return () => { live = false; };
+  }, [phone]);
+  const media = (rows ?? []).filter((r) => r.media_path && (r.kind === "image" || r.kind === "video"));
+  const docs = (rows ?? []).filter((r) => r.media_path && r.kind === "document");
+  const links = (rows ?? []).flatMap((r) => (r.body?.match(/https?:\/\/[^\s]+/g) ?? []).map((u) => ({ u, at: r.at })));
+  const count = { media: media.length, docs: docs.length, links: links.length };
+  return (
+    <div className="border-t-[10px] border-[var(--wa-panel-2)] px-4 py-3">
+      <div className="mb-2 text-[14px] wa-sub">Media, links and docs</div>
+      <div className="mb-3 flex gap-1">
+        {(["media", "docs", "links"] as const).map((k) => (
+          <button key={k} type="button" onClick={() => setTab(k)}
+            className={`wa-nano wa-press rounded-full px-3 py-1 text-[12.5px] ${tab === k ? "wa-dock-on" : "wa-panel-2 wa-sub"}`}>
+            {k === "media" ? "Media" : k === "docs" ? "Docs" : "Links"} {count[k] ? count[k] : ""}
+          </button>
+        ))}
+      </div>
+      {!rows && <div className="flex justify-center py-4"><Loader2 size={18} className="animate-spin wa-sub" /></div>}
+      {rows && tab === "media" && (media.length
+        ? <div className="grid grid-cols-3 gap-1">{media.slice(0, 60).map((r) => <Thumb key={r.id} s={r} />)}</div>
+        : <div className="py-3 text-[13px] wa-sub">No photos or videos yet.</div>)}
+      {rows && tab === "docs" && (docs.length
+        ? <div className="flex flex-col gap-1">{docs.map((r) => (
+            <button key={r.id} type="button" onClick={() => r.media_path && downloadMedia(r.media_path, r.media_name)}
+              className="flex items-center gap-2.5 rounded-lg p-2 text-left hover:bg-[var(--wa-hover)]">
+              <FileText size={22} className="shrink-0 text-[#e2574c]" />
+              <span className="min-w-0 flex-1 truncate text-[13.5px]">{r.media_name ?? "Document"}</span>
+              <Download size={15} className="wa-sub" />
+            </button>))}</div>
+        : <div className="py-3 text-[13px] wa-sub">No documents yet.</div>)}
+      {rows && tab === "links" && (links.length
+        ? <div className="flex flex-col gap-1">{links.map((l, i) => (
+            <a key={i} href={l.u} target="_blank" rel="noreferrer" className="flex items-center gap-2.5 rounded-lg p-2 text-[13px] text-[#027eb5] hover:bg-[var(--wa-hover)] dark:text-[#53bdeb]">
+              <Link2 size={16} className="shrink-0" /><span className="min-w-0 flex-1 truncate">{l.u}</span>
+            </a>))}</div>
+        : <div className="py-3 text-[13px] wa-sub">No links yet.</div>)}
+    </div>
   );
 }
 
@@ -89,6 +153,7 @@ export default function CustomerPanel({ chat, onClose, onOrders }: {
             </div>
           )}
         </div>
+        <SharedMedia phone={chat.phone} />
         <div className="border-t-[10px] border-[var(--wa-panel-2)] px-4 py-3">
           <div className="mb-2 text-[14px] wa-sub">Orders on this number</div>
           {!orders && <div className="flex justify-center py-6"><Loader2 className="animate-spin wa-sub" /></div>}
