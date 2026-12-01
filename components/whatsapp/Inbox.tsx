@@ -45,6 +45,7 @@ import { Bubble } from "@/components/whatsapp/Bubble";
 import TemplatePicker from "@/components/whatsapp/TemplatePicker";
 import CustomerPanel, { type CustOrder } from "@/components/whatsapp/CustomerPanel";
 import { ProfilePanel, SettingsPanel, NewChatPanel, CallSheet, WALLS } from "@/components/whatsapp/SidePanels";
+import { BotToggle, BotButton } from "@/components/whatsapp/BotControls";
 import { useWaSettings, useWaTheme, playPing, FONT_PX, type QuickReply } from "@/components/whatsapp/waSettings";
 import "@/app/online/whatsapp/wa.css";
 
@@ -492,6 +493,7 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
               </button>
               {/* 30 Nov 2026: alerts for this phone / computer, one tap. */}
               {!embedded && <PushToggle compact />}
+              <BotButton phone={isPhone} canAdmin={canAdmin} />
               <button type="button" onClick={() => setPanel("settings")} className="wa-press rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Settings" title="Settings">
                 <SettingsIcon size={19} className="wa-sub" />
               </button>
@@ -950,6 +952,7 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
             </div>
           </div>
         </button>
+        <BotToggle chat={chat} canReply={canReply} />
         <button type="button" onClick={onCall} className="wa-press rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10" aria-label="Call" title="Call"><Phone size={20} className="wa-sub" /></button>
         <button type="button" onClick={onInfo} className="wa-press hidden rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10 md:block" aria-label="Customer info"><Info size={19} className="wa-sub" /></button>
         <div className="relative">
