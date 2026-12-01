@@ -69,10 +69,25 @@ function windowShort(left: number) {
   const h = Math.floor(left / H), m = Math.floor((left % H) / 60e3);
   return h >= 1 ? `${h}h${h < 5 && m ? ` ${m}m` : ""}` : `${m}m`;
 }
-const waiting = (c: Chat) => c.last_dir === "in" && windowLeft(c) > 0 && !c.archived;
+/* A customer who only tapped Confirm / Cancel, or answered with a short "ok",
+   "thank you" or a salaam, is not waiting on us: no timer, not in "Reply soon",
+   no 5-hour alert (owner, 1 Dec 2026). Anything else they write still counts. */
+const ACK_WORDS = new Set(["ok", "okk", "okkk", "okay", "okey", "oky", "k", "thanks", "thank", "thanku", "thankyou", "thnx", "thx", "you", "u", "so", "much", "very",
+  "shukriya", "shukria", "jazakallah", "jazak", "allah", "walaikum", "wa", "w", "salam", "salaam", "wsalaam", "wasalam", "o", "alaikum", "alaykum",
+  "assalam", "assalamualaikum", "ji", "g", "jee", "done", "sure", "confirm", "confirmed", "order", "cancel", "acha", "achha", "theek", "thik", "hai", "he",
+  "sahi", "yes", "haan", "han", "great", "nice", "good", "fine", "sir", "mam", "bhai", "dear"]);
+function ackOnly(c: Chat) {
+  if (c.last_dir !== "in") return false;
+  const raw = (c.last_text ?? "").trim();
+  if (!raw) return false;
+  const words = raw.toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter(Boolean);
+  if (!words.length) return !/[0-9]/.test(raw) && raw.length <= 8;   // just an emoji, like 👍 or 🙏
+  return words.length <= 8 && words.every((w) => ACK_WORDS.has(w));
+}
+const waiting = (c: Chat) => c.last_dir === "in" && windowLeft(c) > 0 && !c.archived && !ackOnly(c);
 function WindowPill({ c }: { c: Chat }) {
   const left = windowLeft(c);
-  if (!c.last_in_at) return null;
+  if (!c.last_in_at || ackOnly(c)) return null;
   const t = windowTone(left);
   return (
     <span title={left > 0 ? `${hoursLeftLabel(left)} to reply freely — after that only a template` : "24-hour window closed — only a template can restart this chat"}
