@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight, Clock, LayoutGrid, LogOut, RefreshCw, Search, Trash2, Wallet } from "lucide-react";
+import { ArrowLeftRight, CalendarDays, ChevronLeft, ChevronRight, Clock, LayoutGrid, LogOut, RefreshCw, Search, Trash2, Wallet, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import ThemeToggle from "@/components/ThemeToggle";
 import { usePermissions } from "@/lib/usePermissions";
@@ -105,6 +105,8 @@ export default function WageDeskPage() {
   const hasMore = all || can(OTHER_AREAS);
   const isAdmin = all || can(["karkhana.admin", "employees.manage"]);
   const [relaxOpen, setRelaxOpen] = useState(false);
+  const [tab, setTab] = useState<"daily" | "salary">("daily");
+  const [profile, setProfile] = useState<{ id: string; name: string } | null>(null);
 
   const [date, setDate] = useState<string>(todayPK());
   const [rows, setRows] = useState<Row[]>([]);
@@ -222,7 +224,7 @@ export default function WageDeskPage() {
             </span>
             <div className="min-w-0">
               <h1 className="truncate text-[17px] font-extrabold tracking-tight">Daily Wage Desk</h1>
-              <p className="truncate text-[12px] font-medium text-muted dark:text-[#a89f93]">Karkhana · daily-wage workers</p>
+              <p className="truncate text-[12px] font-medium text-muted dark:text-[#a89f93]">Karkhana · daily wages &amp; salary</p>
             </div>
           </div>
           <div className="flex flex-none items-center gap-2">
@@ -242,6 +244,17 @@ export default function WageDeskPage() {
             </button>
           </div>
         </div>
+        <div className="mx-auto max-w-3xl px-4 pb-2 sm:px-6">
+          <div className="grid grid-cols-2 gap-1 rounded-xl2 bg-panel p-1 dark:bg-white/[0.04]">
+            {(["daily", "salary"] as const).map((t) => (
+              <button key={t} onClick={() => setTab(t)}
+                className={`h-10 rounded-[14px] text-[13.5px] font-bold transition ${tab === t ? "bg-surface shadow-soft dark:bg-white/[0.1]" : "text-muted dark:text-[#a89f93]"}`}>
+                {t === "daily" ? "Daily wages" : "Salary staff"}
+              </button>
+            ))}
+          </div>
+        </div>
+        {tab === "daily" && (
         <div className="mx-auto flex max-w-3xl items-center gap-2 px-4 pb-3 sm:px-6">
           <button onClick={() => setDate(shiftDate(date, -1))} className="flex h-11 w-11 flex-none items-center justify-center rounded-xl2 border border-line bg-surface dark:border-white/10 dark:bg-white/[0.06]" aria-label="Previous day">
             <ChevronLeft size={18} />
@@ -264,8 +277,14 @@ export default function WageDeskPage() {
             </button>
           )}
         </div>
+        )}
       </header>
 
+      {tab === "salary" && (
+        <SalaryView isAdmin={isAdmin} onProfile={(id, name) => setProfile({ id, name })} />
+      )}
+
+      {tab === "daily" && (
       <main className="mx-auto max-w-3xl px-4 pt-4 sm:px-6">
         <p className="mb-3 text-[13px] font-semibold text-muted dark:text-[#a89f93]">
           {fmtDateLong(date)}
@@ -312,10 +331,22 @@ export default function WageDeskPage() {
         <ul className="space-y-3">
           {shown.map((r) => (
             <WorkerCard key={r.employee_id} r={r} onPay={() => setPayFor(r)} onUndo={() => undo(r)}
-              onOt={(c) => chooseOt(r, c)} onBank={(m) => useBank(r, m)} />
+              onOt={(c) => chooseOt(r, c)} onBank={(m) => useBank(r, m)}
+              onProfile={() => setProfile({ id: r.employee_id, name: r.name })} />
           ))}
         </ul>
       </main>
+      )}
+
+      {profile && (
+        <StaffProfile
+          employeeId={profile.id}
+          name={profile.name}
+          isAdmin={isAdmin}
+          onClose={() => setProfile(null)}
+          onChanged={(msg) => { setToast(msg); load(true); }}
+        />
+      )}
 
       {payFor && (
         <PaySheet
@@ -424,7 +455,7 @@ function TimeBlock({ r, onOt, onBank }: { r: Row; onOt: (c: "pay" | "bank" | nul
   );
 }
 
-function WorkerCard({ r, onPay, onUndo, onOt, onBank }: { r: Row; onPay: () => void; onUndo: () => void; onOt: (c: "pay" | "bank" | null) => void; onBank: (m: number) => void }) {
+function WorkerCard({ r, onPay, onUndo, onOt, onBank, onProfile }: { r: Row; onPay: () => void; onUndo: () => void; onOt: (c: "pay" | "bank" | null) => void; onBank: (m: number) => void; onProfile: () => void }) {
   const s = stateOf(r);
   const meta = [r.code, r.designation, r.section].filter(Boolean).join(" · ");
   const highlight = s === "pay" || s === "balance";
@@ -436,7 +467,10 @@ function WorkerCard({ r, onPay, onUndo, onOt, onBank }: { r: Row; onPay: () => v
     <li className={`rounded-card border bg-surface p-4 shadow-soft dark:bg-[#201c17] dark:shadow-none ${highlight ? "border-amber-strong ring-1 ring-amber dark:border-amber/50 dark:ring-amber/30" : "border-line dark:border-white/[0.06]"}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="truncate text-[16px] font-bold tracking-tight">{r.name}</div>
+          <button onClick={onProfile} className="flex max-w-full items-center gap-1.5 text-left">
+            <span className="truncate text-[16px] font-bold tracking-tight underline decoration-line decoration-2 underline-offset-4 dark:decoration-white/20">{r.name}</span>
+            <CalendarDays size={15} className="flex-none text-muted dark:text-[#a89f93]" />
+          </button>
           <div className="truncate text-[12px] font-medium text-muted dark:text-[#a89f93]">{meta}</div>
           {r.phone && <a href={`tel:${r.phone}`} className="text-[12px] font-semibold text-[#3d5f93] dark:text-periwinkle">{r.phone}</a>}
         </div>
@@ -740,6 +774,435 @@ function RelaxSheet({ onClose, onChanged }: { onClose: () => void; onChanged: (m
           <button onClick={save} disabled={saving || !data} className="h-12 flex-1 rounded-xl2 bg-ink font-bold text-white disabled:opacity-50 dark:bg-success dark:text-[#141414]">
             {saving ? "Saving…" : "Save"}
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ================= Salary staff ================= */
+
+type SalaryRow = {
+  employee_id: string; code: string; name: string; designation: string | null; section: string | null; phone: string | null;
+  salary: number; day_rate: number; working_days_setting: number;
+  salary_from: string | null; days_counted: number; present_days: number; half_days: number; absent_days: number;
+  late_min: number; early_min: number; short_min: number; review_days: number;
+  cut: number; extra_min: number; overtime_pay: number; net: number;
+  advances: number | null; deductions: number | null; bonuses: number | null; payable: number;
+  today_status: string | null; today_in: string | null; today_out: string | null; bank_balance: number;
+};
+
+function monthNow(): string { return todayPK().slice(0, 7); }
+function shiftMonth(m: string, n: number): string {
+  const [y, mm] = m.split("-").map(Number);
+  const d = new Date(Date.UTC(y, mm - 1 + n, 1));
+  return d.toISOString().slice(0, 7);
+}
+function monthLabel(m: string): string {
+  const [y, mm] = m.split("-").map(Number);
+  return new Date(Date.UTC(y, mm - 1, 1)).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+function MonthBar({ month, setMonth }: { month: string; setMonth: (m: string) => void }) {
+  const isNow = month === monthNow();
+  return (
+    <div className="mb-4 flex items-center gap-2">
+      <button onClick={() => setMonth(shiftMonth(month, -1))} className="flex h-11 w-11 flex-none items-center justify-center rounded-xl2 border border-line bg-surface dark:border-white/10 dark:bg-white/[0.06]" aria-label="Previous month"><ChevronLeft size={18} /></button>
+      <div className="flex h-11 min-w-0 flex-1 items-center justify-center rounded-xl2 border border-line bg-surface text-[15px] font-bold dark:border-white/10 dark:bg-white/[0.06]">{monthLabel(month)}</div>
+      <button onClick={() => !isNow && setMonth(shiftMonth(month, 1))} disabled={isNow} className="flex h-11 w-11 flex-none items-center justify-center rounded-xl2 border border-line bg-surface disabled:opacity-30 dark:border-white/10 dark:bg-white/[0.06]" aria-label="Next month"><ChevronRight size={18} /></button>
+    </div>
+  );
+}
+
+function SalaryView({ isAdmin, onProfile }: { isAdmin: boolean; onProfile: (id: string, name: string) => void }) {
+  const [month, setMonth] = useState(monthNow());
+  const [rows, setRows] = useState<SalaryRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!supabase) return;
+    setLoading(true);
+    const { data, error } = await supabase.rpc("kk_salary_month", { p_month: month + "-01" });
+    if (error) { setErr(error.message); setRows([]); } else { setErr(null); setRows((data ?? []) as SalaryRow[]); }
+    setLoading(false);
+  }, [month]);
+  useEffect(() => { load(); }, [load]);
+
+  const t = useMemo(() => rows.reduce((a, r) => ({
+    salary: a.salary + Number(r.salary), cut: a.cut + Number(r.cut), ot: a.ot + Number(r.overtime_pay), net: a.net + Number(r.net),
+  }), { salary: 0, cut: 0, ot: 0, net: 0 }), [rows]);
+
+  return (
+    <main className="mx-auto max-w-3xl px-4 pt-4 sm:px-6">
+      <MonthBar month={month} setMonth={setMonth} />
+      <section className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Tile label="Salaries" value={rs(t.salary)} sub={`${rows.length} staff`} />
+        <Tile label="Cut so far" value={rs(t.cut)} tone={t.cut > 0 ? "warn" : undefined} />
+        <Tile label="Overtime" value={rs(t.ot)} tone="ok" />
+        <Tile label="Net" value={rs(t.net)} />
+      </section>
+      <p className="mb-3 text-[12.5px] font-medium text-muted dark:text-[#a89f93]">
+        Day rate = salary ÷ working days. Each working day is cut by the minutes short of the shift; extra minutes are added as overtime unless put in the time bank. Tap a name for the calendar.
+      </p>
+      {err && <div className="mb-4 rounded-xl2 bg-danger-soft p-3 text-[13px] font-medium text-[#a8463a] dark:bg-danger/10 dark:text-danger">{err}</div>}
+      {loading && rows.length === 0 && <div className="py-12 text-center text-[14px] text-muted">Loading…</div>}
+      {!loading && !err && rows.length === 0 && (
+        <div className="rounded-card border border-dashed border-line bg-surface p-6 text-center text-[14px] text-muted dark:border-white/10 dark:bg-white/[0.03]">
+          No salary staff in Karkhana this month.{isAdmin ? " To move a daily worker to salary, open his calendar from the Daily wages tab and press “Change pay”." : ""}
+        </div>
+      )}
+      <ul className="space-y-3">
+        {rows.map((r) => (
+          <li key={r.employee_id} className="rounded-card border border-line bg-surface p-4 shadow-soft dark:border-white/[0.06] dark:bg-[#201c17] dark:shadow-none">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <button onClick={() => onProfile(r.employee_id, r.name)} className="flex max-w-full items-center gap-1.5 text-left">
+                  <span className="truncate text-[16px] font-bold tracking-tight underline decoration-line decoration-2 underline-offset-4 dark:decoration-white/20">{r.name}</span>
+                  <CalendarDays size={15} className="flex-none text-muted" />
+                </button>
+                <div className="truncate text-[12px] font-medium text-muted dark:text-[#a89f93]">{[r.code, r.designation, r.section].filter(Boolean).join(" · ")}</div>
+              </div>
+              <span className="flex-none rounded-full bg-lavender-soft px-2.5 py-1 text-[11.5px] font-bold text-[#6b4a99] dark:bg-lavender/20 dark:text-lavender">Salary {rs(r.salary)}</span>
+            </div>
+
+            {month === monthNow() && (
+              <div className="mt-3 grid grid-cols-2 gap-2 text-center">
+                <Cell label="Today in" value={fmtTime(r.today_in)} />
+                <Cell label="Today out" value={r.today_out ? fmtTime(r.today_out) : r.today_in ? "inside" : "—"} />
+              </div>
+            )}
+
+            <div className="mt-3 grid grid-cols-4 gap-2 text-center">
+              <Cell label="Present" value={String(Number(r.present_days))} sub={`of ${r.days_counted}`} />
+              <Cell label="Absent" value={String(r.absent_days)} />
+              <Cell label="Short" value={fmtHours(r.short_min)} />
+              <Cell label="Extra" value={fmtHours(r.extra_min)} />
+            </div>
+
+            <div className="mt-3 space-y-1 border-t border-line pt-3 text-[13.5px] dark:border-white/[0.06]">
+              <div className="flex justify-between"><span className="text-muted dark:text-[#a89f93]">Salary · day rate {rs(r.day_rate)}</span><b className="tabular-nums">{rs(r.salary)}</b></div>
+              {r.salary_from && r.salary_from > month + "-01" && (
+                <div className="text-[12px] text-muted dark:text-[#a89f93]">On salary from {r.salary_from} — earlier days were daily wages and are cut here.</div>
+              )}
+              <div className="flex justify-between text-[#b5733a] dark:text-amber"><span>Cut (late, early, absent)</span><span className="tabular-nums">− {rs(r.cut)}</span></div>
+              <div className="flex justify-between text-[#3f8a4b] dark:text-success"><span>Overtime {fmtHours(r.extra_min)}</span><span className="tabular-nums">+ {rs(r.overtime_pay)}</span></div>
+              <div className="flex justify-between text-[16px] font-extrabold"><span>Net</span><span className="tabular-nums">{rs(r.net)}</span></div>
+              {r.advances !== null && (Number(r.advances) > 0 || Number(r.deductions) > 0 || Number(r.bonuses) > 0) && (
+                <div className="flex justify-between text-[13px]"><span className="text-muted">After advances / deductions / bonus</span><b className="tabular-nums">{rs(r.payable)}</b></div>
+              )}
+              {r.review_days > 0 && <div className="text-[12px] font-semibold text-[#b5733a] dark:text-amber">{r.review_days} day(s) with no check-out — not cut, check them in the calendar.</div>}
+              {r.bank_balance > 0 && <div className="text-[12px] text-muted">Time bank: <b className="text-ink dark:text-[#f4f1ea]">{fmtHours(r.bank_balance)}</b></div>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}
+
+/* ================= Profile: month calendar ================= */
+
+type DayRow = {
+  d: string; pay_type: string; rate: number; salary_day: boolean; working: boolean;
+  status: string | null; first_in: string | null; last_out: string | null; punches: string[];
+  sched: number; worked: number; late_min: number; early_min: number; relaxed: number;
+  short_min: number; extra_min: number; ot_choice: "pay" | "bank" | null; bank_used: number;
+  base_amount: number; cut_amount: number; ot_amount: number; paid: number | null;
+};
+
+type DayKind = "present" | "short" | "half" | "absent" | "off" | "inside" | "review" | "none";
+
+function dayKind(r: DayRow, today: string): DayKind {
+  if (!r.working) return r.first_in ? "present" : "off";
+  if (r.status === "paid_leave") return "present";
+  if (r.d === today && r.first_in && !r.last_out) return "inside";
+  if (r.status === "missing_out") return "review";
+  if (!r.first_in) return r.d === today ? "none" : "absent";
+  if (r.status === "half_day") return "half";
+  if (r.short_min > 0 && r.bank_used < r.short_min) return "short";
+  return "present";
+}
+
+const KIND_STYLE: Record<DayKind, { cls: string; label: string }> = {
+  present: { cls: "bg-success text-[#14321b]", label: "Present" },
+  short: { cls: "bg-amber text-[#5c3d12]", label: "Late / early" },
+  half: { cls: "bg-amber-strong text-[#4a2f0c]", label: "Half day" },
+  absent: { cls: "bg-danger text-white", label: "Absent" },
+  off: { cls: "bg-panel text-muted dark:bg-white/[0.06] dark:text-[#a89f93]", label: "Off / holiday" },
+  inside: { cls: "bg-periwinkle text-[#1d3557]", label: "Inside now" },
+  review: { cls: "bg-lavender text-[#3d2463]", label: "No check-out" },
+  none: { cls: "bg-surface text-hint border border-line dark:bg-transparent dark:border-white/10", label: "Not yet" },
+};
+
+function StaffProfile({ employeeId, name, isAdmin, onClose, onChanged }: {
+  employeeId: string; name: string; isAdmin: boolean; onClose: () => void; onChanged: (msg: string) => void;
+}) {
+  const [month, setMonth] = useState(monthNow());
+  const [days, setDays] = useState<DayRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+  const [pick, setPick] = useState<string | null>(null);
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const today = todayPK();
+
+  const load = useCallback(async () => {
+    if (!supabase) return;
+    setLoading(true);
+    const { data, error } = await supabase.rpc("kk_staff_month", { p_employee_id: employeeId, p_month: month + "-01" });
+    if (error) { setErr(error.message); setDays([]); } else { setErr(null); setDays((data ?? []) as DayRow[]); }
+    setLoading(false);
+  }, [employeeId, month]);
+  useEffect(() => { load(); setPick(null); }, [load]);
+
+  const last = days[days.length - 1];
+  const payType = last?.pay_type === "monthly" ? "Salary" : "Daily wages";
+  const s = useMemo(() => {
+    const c = { present: 0, short: 0, half: 0, absent: 0, off: 0, review: 0, worked: 0, extra: 0, short_min: 0, base: 0, cut: 0, ot: 0, paid: 0 };
+    for (const r of days) {
+      const k = dayKind(r, today);
+      if (k === "present" || k === "inside") c.present++;
+      if (k === "short") { c.present++; c.short++; }
+      if (k === "half") c.half++;
+      if (k === "absent") c.absent++;
+      if (k === "off") c.off++;
+      if (k === "review") c.review++;
+      c.worked += r.worked; c.extra += r.extra_min; c.short_min += r.short_min;
+      c.base += Number(r.base_amount); c.cut += Number(r.cut_amount); c.ot += Number(r.ot_amount); c.paid += Number(r.paid || 0);
+    }
+    return c;
+  }, [days, today]);
+
+  const [y, mm] = month.split("-").map(Number);
+  const firstDow = (new Date(Date.UTC(y, mm - 1, 1)).getUTCDay() + 6) % 7; /* Monday first */
+  const daysInMonth = new Date(Date.UTC(y, mm, 0)).getUTCDate();
+  const byDate: Record<string, DayRow> = {};
+  days.forEach((r) => { byDate[r.d] = r; });
+  const sel = pick ? byDate[pick] : null;
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
+      <div className="max-h-[94dvh] w-full max-w-lg overflow-y-auto rounded-t-[26px] bg-canvas p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink sm:rounded-card dark:bg-[#17140f] dark:text-[#f4f1ea]" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-1 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="truncate text-[19px] font-extrabold tracking-tight">{name}</div>
+            <div className="text-[12.5px] font-semibold text-muted dark:text-[#a89f93]">
+              {payType}{last ? ` · ${last.pay_type === "monthly" ? `day rate ${rs(last.rate)}` : `${rs(last.rate)} a day`}` : ""}
+            </div>
+          </div>
+          <div className="flex flex-none gap-2">
+            {isAdmin && (
+              <button onClick={() => setSwitchOpen(true)} className="flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[12.5px] font-semibold dark:border-white/10 dark:bg-white/[0.06]">
+                <ArrowLeftRight size={14} /> Change pay
+              </button>
+            )}
+            <button onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-surface dark:border-white/10 dark:bg-white/[0.06]" aria-label="Close"><X size={16} /></button>
+          </div>
+        </div>
+
+        <div className="mt-3"><MonthBar month={month} setMonth={setMonth} /></div>
+
+        {err && <div className="mb-3 rounded-xl2 bg-danger-soft p-3 text-[13px] font-medium text-[#a8463a] dark:bg-danger/10 dark:text-danger">{err}</div>}
+
+        <div className="mb-3 flex flex-wrap gap-x-3 gap-y-1 text-[13px] font-semibold">
+          <span className="text-[#3f8a4b] dark:text-success">Present {s.present}</span>
+          <span className="text-[#b5733a] dark:text-amber">Late/early {s.short}</span>
+          <span className="text-[#b5733a] dark:text-amber">Half {s.half}</span>
+          <span className="text-[#a8463a] dark:text-danger">Absent {s.absent}</span>
+          <span className="text-muted">Off {s.off}</span>
+          {s.review > 0 && <span className="text-[#6b4a99] dark:text-lavender">No check-out {s.review}</span>}
+        </div>
+
+        <div className="rounded-card border border-line bg-surface p-3 dark:border-white/[0.06] dark:bg-[#201c17]">
+          <div className="mb-1 grid grid-cols-7 gap-1 text-center text-[10.5px] font-bold uppercase text-muted">
+            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d}>{d}</div>)}
+          </div>
+          <div className="grid grid-cols-7 gap-1">
+            {Array.from({ length: firstDow }).map((_, i) => <div key={"b" + i} />)}
+            {Array.from({ length: daysInMonth }).map((_, i) => {
+              const ds = `${month}-${String(i + 1).padStart(2, "0")}`;
+              const r = byDate[ds];
+              const k: DayKind = r ? dayKind(r, today) : "none";
+              const future = ds > today;
+              return (
+                <button key={ds} disabled={!r} onClick={() => setPick(ds === pick ? null : ds)}
+                  className={`relative flex aspect-square flex-col items-center justify-center rounded-xl text-[13px] font-bold tabular-nums transition ${future ? "text-hint opacity-40" : KIND_STYLE[k].cls} ${pick === ds ? "ring-2 ring-ink ring-offset-1 dark:ring-white dark:ring-offset-[#201c17]" : ""}`}>
+                  {i + 1}
+                  {r && r.extra_min > 0 && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#14321b] dark:bg-white" />}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-[11.5px] font-medium text-muted dark:text-[#a89f93]">
+            {(["present", "short", "half", "absent", "off", "inside", "review"] as DayKind[]).map((k) => (
+              <span key={k} className="flex items-center gap-1.5"><i className={`inline-block h-3 w-3 rounded ${KIND_STYLE[k].cls}`} />{KIND_STYLE[k].label}</span>
+            ))}
+            <span className="flex items-center gap-1.5"><i className="inline-block h-1.5 w-1.5 rounded-full bg-ink dark:bg-white" />Overtime</span>
+          </div>
+        </div>
+
+        {loading && days.length === 0 && <div className="py-6 text-center text-[13px] text-muted">Loading…</div>}
+
+        {sel && <DayDetail r={sel} today={today} />}
+
+        <div className="mt-3 space-y-1 rounded-card border border-line bg-surface p-4 text-[13.5px] dark:border-white/[0.06] dark:bg-[#201c17]">
+          <div className="mb-1 text-[12px] font-bold uppercase tracking-wide text-muted">{monthLabel(month)} so far</div>
+          <div className="flex justify-between"><span className="text-muted">Time worked</span><b className="tabular-nums">{fmtHours(s.worked)}</b></div>
+          <div className="flex justify-between"><span className="text-muted">Short (after relaxation / bank)</span><b className="tabular-nums">{fmtHours(s.short_min)}</b></div>
+          <div className="flex justify-between"><span className="text-muted">Extra time</span><b className="tabular-nums">{fmtHours(s.extra)}</b></div>
+          {last?.pay_type === "monthly" ? (
+            <>
+              <div className="flex justify-between text-[#b5733a] dark:text-amber"><span>Cut</span><span className="tabular-nums">− {rs(s.cut)}</span></div>
+              <div className="flex justify-between text-[#3f8a4b] dark:text-success"><span>Overtime</span><span className="tabular-nums">+ {rs(s.ot)}</span></div>
+              <div className="text-[12px] text-muted">The month&apos;s net salary is on the Salary staff tab.</div>
+            </>
+          ) : (
+            <>
+              <div className="flex justify-between"><span className="text-muted">Earned (wages + OT)</span><b className="tabular-nums">{rs(s.base + s.ot)}</b></div>
+              <div className="flex justify-between text-[#3f8a4b] dark:text-success"><span>Paid in cash</span><b className="tabular-nums">{rs(s.paid)}</b></div>
+            </>
+          )}
+        </div>
+
+        <PayHistory employeeId={employeeId} key={switchOpen ? "h1" : "h0"} />
+
+        {switchOpen && last && (
+          <PaySwitchSheet
+            employeeId={employeeId} name={name}
+            currentType={last.pay_type === "monthly" ? "monthly" : "daily"}
+            currentRate={Number(last.rate)}
+            onClose={() => setSwitchOpen(false)}
+            onSaved={(msg) => { setSwitchOpen(false); onChanged(msg); load(); }}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function DayDetail({ r, today }: { r: DayRow; today: string }) {
+  const k = dayKind(r, today);
+  const salary = r.pay_type === "monthly";
+  return (
+    <div className="mt-3 rounded-card border border-line bg-surface p-4 dark:border-white/[0.06] dark:bg-[#201c17]">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="text-[14.5px] font-extrabold">{fmtDateLong(r.d)}</div>
+        <span className={`rounded-full px-2.5 py-1 text-[11.5px] font-bold ${KIND_STYLE[k].cls}`}>{KIND_STYLE[k].label}</span>
+      </div>
+      {r.punches.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          {r.punches.map((p, i) => <span key={i} className="rounded-lg bg-panel px-2 py-1 text-[12.5px] font-semibold tabular-nums dark:bg-white/[0.06]">{fmt12(p)}</span>)}
+        </div>
+      )}
+      <div className="grid grid-cols-3 gap-2 text-center">
+        <Cell label="In" value={fmtTime(r.first_in)} />
+        <Cell label="Out" value={fmtTime(r.last_out)} />
+        <Cell label="Worked" value={r.first_in ? fmtHours(r.worked) : "—"} sub={r.sched ? `of ${fmtHours(r.sched)}` : undefined} />
+      </div>
+      <div className="mt-2 space-y-0.5 text-[13px]">
+        {r.late_min > 0 && <div className="text-[#b5733a] dark:text-amber">Late {fmtHours(r.late_min)}</div>}
+        {r.early_min > 0 && <div className="text-[#b5733a] dark:text-amber">Left early {fmtHours(r.early_min)}</div>}
+        {r.relaxed > 0 && <div className="text-[#3f8a4b] dark:text-success">Relaxation {fmtHours(r.relaxed)}</div>}
+        {r.bank_used > 0 && <div className="text-[#3d5f93] dark:text-periwinkle">{fmtHours(r.bank_used)} covered from time bank</div>}
+        {r.extra_min > 0 && (
+          <div className="text-[#3f8a4b] dark:text-success">
+            Extra {fmtHours(r.extra_min)} · {r.ot_choice === "bank" ? "in time bank" : r.ot_choice === "pay" || salary ? `overtime +${rs(r.ot_amount)}` : "not decided yet"}
+          </div>
+        )}
+        <div className="pt-1 font-bold">
+          {salary
+            ? (Number(r.cut_amount) > 0 ? `Cut ${rs(r.cut_amount)} of day rate ${rs(r.rate)}` : r.working ? "No cut" : "Off day — no cut")
+            : `Wage ${rs(Number(r.base_amount) + Number(r.ot_amount))}${r.paid !== null ? ` · paid ${rs(r.paid)}` : ""}`}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type PayChange = { effective_date: string; from_type: string; from_amount: number; to_type: string; to_amount: number; note: string | null; changed_by_name: string | null };
+
+function PayHistory({ employeeId }: { employeeId: string }) {
+  const [rows, setRows] = useState<PayChange[]>([]);
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.rpc("kk_staff_pay_history", { p_employee_id: employeeId }).then((res: { data: unknown }) => setRows((res.data ?? []) as PayChange[]));
+  }, [employeeId]);
+  if (!rows.length) return null;
+  const label = (t: string, a: number) => (t === "monthly" ? `Salary ${rs(a)}/month` : `Daily ${rs(a)}`);
+  return (
+    <div className="mt-3 rounded-card border border-line bg-surface p-4 text-[13px] dark:border-white/[0.06] dark:bg-[#201c17]">
+      <div className="mb-1 text-[12px] font-bold uppercase tracking-wide text-muted">Pay changes</div>
+      {rows.map((c, i) => (
+        <div key={i} className="py-1">
+          <b>{c.effective_date}</b>: {label(c.from_type, c.from_amount)} → {label(c.to_type, c.to_amount)}
+          {c.changed_by_name ? <span className="text-muted"> · by {c.changed_by_name}</span> : null}
+          {c.note ? <span className="text-muted"> · {c.note}</span> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PaySwitchSheet({ employeeId, name, currentType, currentRate, onClose, onSaved }: {
+  employeeId: string; name: string; currentType: "daily" | "monthly"; currentRate: number; onClose: () => void; onSaved: (msg: string) => void;
+}) {
+  const [type, setType] = useState<"daily" | "monthly">(currentType === "daily" ? "monthly" : "daily");
+  const [amount, setAmount] = useState<string>(currentType === "daily" ? String(Math.round(currentRate * 30)) : String(Math.round(currentRate)));
+  const [wd, setWd] = useState("30");
+  const [eff, setEff] = useState(todayPK());
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const minDate = shiftDate(todayPK(), -31);
+
+  async function save() {
+    if (!supabase) return;
+    const a = Number(amount), w = Number(wd);
+    if (!a || a <= 0) { setErr(type === "monthly" ? "Enter the monthly salary." : "Enter the daily wage."); return; }
+    setSaving(true); setErr(null);
+    const { error } = await supabase.rpc("kk_staff_set_pay", {
+      p_employee_id: employeeId, p_pay_type: type, p_amount: a, p_effective: eff, p_working_days: w || 30, p_note: note.trim() || null,
+    });
+    setSaving(false);
+    if (error) { setErr(error.message); return; }
+    onSaved(`${name} is now on ${type === "monthly" ? `salary ${rs(a)}/month` : `daily wages ${rs(a)}`} from ${eff}`);
+  }
+
+  const field = "h-11 w-full rounded-xl2 border border-line bg-surface px-3 text-[16px] dark:border-white/10 dark:bg-white/[0.06] dark:[color-scheme:dark]";
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
+      <div className="w-full max-w-md rounded-t-[26px] bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-ink sm:rounded-card dark:bg-[#201c17] dark:text-[#f4f1ea]" onClick={(e) => e.stopPropagation()}>
+        <div className="text-[18px] font-extrabold tracking-tight">Change how {name} is paid</div>
+        <p className="mb-4 text-[13px] font-medium text-muted dark:text-[#a89f93]">
+          Now: {currentType === "monthly" ? `Salary · day rate ${rs(currentRate)}` : `Daily wages · ${rs(currentRate)} a day`}. Days before the start date keep the old pay.
+        </p>
+        <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl2 bg-panel p-1 dark:bg-white/[0.04]">
+          {(["daily", "monthly"] as const).map((t) => (
+            <button key={t} onClick={() => setType(t)} className={`h-10 rounded-[14px] text-[13px] font-bold ${type === t ? "bg-surface shadow-soft dark:bg-white/[0.1]" : "text-muted"}`}>
+              {t === "daily" ? "Daily wages" : "Salary"}
+            </button>
+          ))}
+        </div>
+        <label className="mb-3 block">
+          <span className="mb-1 block text-[12px] font-bold">{type === "monthly" ? "Monthly salary (Rs)" : "Daily wage (Rs)"}</span>
+          <input type="number" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} className={field} />
+        </label>
+        {type === "monthly" && (
+          <label className="mb-3 block">
+            <span className="mb-1 block text-[12px] font-bold">Working days per month (day rate = salary ÷ this)</span>
+            <input type="number" inputMode="numeric" min={20} max={31} value={wd} onChange={(e) => setWd(e.target.value)} className={field} />
+            {Number(amount) > 0 && Number(wd) > 0 && <span className="mt-1 block text-[12px] text-muted">Day rate {rs(Number(amount) / Number(wd))}</span>}
+          </label>
+        )}
+        <label className="mb-3 block">
+          <span className="mb-1 block text-[12px] font-bold">Starts from</span>
+          <input type="date" value={eff} min={minDate} max={todayPK()} onChange={(e) => e.target.value && setEff(e.target.value)} className={field} />
+        </label>
+        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className={`${field} mb-3`} />
+        {err && <div className="mb-3 rounded-xl2 bg-danger-soft p-2.5 text-[13px] font-medium text-[#a8463a] dark:bg-danger/10 dark:text-danger">{err}</div>}
+        <div className="flex gap-3">
+          <button onClick={onClose} className="h-12 flex-1 rounded-xl2 border border-line font-semibold dark:border-white/10">Cancel</button>
+          <button onClick={save} disabled={saving} className="h-12 flex-1 rounded-xl2 bg-ink font-bold text-white disabled:opacity-50 dark:bg-success dark:text-[#141414]">{saving ? "Saving…" : "Save"}</button>
         </div>
       </div>
     </div>
