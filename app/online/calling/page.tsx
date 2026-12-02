@@ -78,7 +78,7 @@ const ANSWERS: Record<Kind, { key: string; label: string; Icon: typeof Phone; to
   ],
   return: [
     { key: "wants_parcel", label: "Wants parcel again", Icon: CheckCircle2, tone: "good" },
-    { key: "not_interested", label: "Doesn't want it", Icon: XCircle, tone: "bad", needsNote: true },
+    { key: "not_interested", label: "Doesn't want it", Icon: XCircle, tone: "bad" },
     { key: "no_answer", label: "No answer", Icon: PhoneOff, tone: "plain" },
     { key: "call_later", label: "Call later", Icon: Clock, tone: "plain", later: true },
     { key: "wrong_number", label: "Wrong / fake number", Icon: Ban, tone: "bad" },
