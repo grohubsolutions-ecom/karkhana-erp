@@ -18,7 +18,8 @@ import { supabase } from "@/lib/supabase";
 import { Drawer } from "./SidePanels";
 import type { Chat } from "./waShared";
 
-type BotChat = Chat & { bot_mode?: "bot" | "human" | null; bot_note?: string | null; handed_by_name?: string | null };
+type BotChat = Chat & { bot_mode?: "bot" | "human" | null; bot_note?: string | null; handed_by_name?: string | null;
+  needs_team?: boolean | null; team_reason?: string | null };
 
 export function BotToggle({ chat, canReply, live }: { chat: Chat; canReply: boolean; live?: boolean }) {
   const c = chat as BotChat;
@@ -40,7 +41,16 @@ export function BotToggle({ chat, canReply, live }: { chat: Chat; canReply: bool
   const tip = isBot
     ? "The AI bot is answering this chat. Tap to take over — the bot stops here."
     : `Your team is answering this chat${c.handed_by_name ? ` (${c.handed_by_name})` : ""}${c.bot_note ? ` — ${c.bot_note}` : ""}. Tap to hand it back to the bot.`;
+  const waitingTeam = !!c.needs_team && !isBot;
   return (
+    <>
+    {waitingTeam && (
+      <span title={c.team_reason ? `Bot handed over: ${c.team_reason}` : "The bot handed this chat to the team"}
+        className="flex min-w-0 shrink items-center gap-1 rounded-full bg-[#ea0038]/15 px-2.5 py-1 text-[12px] font-semibold text-[#ea0038]">
+        <span className="shrink-0">Needs team</span>
+        {c.team_reason && <span className="hidden max-w-[260px] truncate font-normal lg:inline">· {c.team_reason}</span>}
+      </span>
+    )}
     <button type="button" onClick={flip} disabled={!canReply || busy} title={tip}
       className={`wa-press flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold transition-colors disabled:opacity-60 ${
         isBot ? "bg-[#00a884]/15 text-[#008069] dark:text-[#06cf9c]" : "bg-[#f59e0b]/15 text-[#a16207] dark:text-[#fbbf24]"}`}>
@@ -48,10 +58,11 @@ export function BotToggle({ chat, canReply, live }: { chat: Chat; canReply: bool
       <span className="hidden sm:inline">{isBot ? "Bot · Take over" : "Team · Hand to bot"}</span>
       <span className="sm:hidden">{isBot ? "Bot" : "Team"}</span>
     </button>
+    </>
   );
 }
 
-type Kb = { store_code: string | null; topic: string; body: string; active: boolean };
+type Kb = { store_code: string | null; topic: string; body: string; active: boolean; source?: string | null };
 type Cfg = { mode: "off" | "test" | "live"; stores: string[]; test_phones: string[]; reply_delay_s: number; extra_rules: string | null; model: string; updated_at: string; updated_by_name: string | null };
 
 export function BotButton({ phone, canAdmin }: { phone: boolean; canAdmin: boolean }) {
@@ -79,7 +90,7 @@ function BotPanel({ phone, onClose }: { phone: boolean; onClose: () => void }) {
     (async () => {
       const [{ data: c }, { data: k }] = await Promise.all([
         supabase!.from("online_wa_bot").select("*").eq("id", 1).maybeSingle(),
-        supabase!.from("online_wa_bot_kb").select("store_code, topic, body, active").order("sort"),
+        supabase!.from("online_wa_bot_kb").select("store_code, topic, body, active, source").order("sort"),
       ]);
       if (c) { setCfg(c as Cfg); setTests(((c as Cfg).test_phones ?? []).map((p) => "0" + p).join("\n")); }
       setKb((k ?? []) as Kb[]);
@@ -178,6 +189,8 @@ function BotPanel({ phone, onClose }: { phone: boolean; onClose: () => void }) {
                 <div className="flex items-center gap-2">
                   <input value={k.topic} onChange={(e) => setKb(kb.map((x, j) => (j === i ? { ...x, topic: e.target.value } : x)))}
                     className="min-w-0 flex-1 bg-transparent text-[14px] font-medium outline-none" placeholder="Topic" />
+                  {k.source === "learned" && <span title="The bot learned this from how your team answered a chat"
+                    className="shrink-0 rounded-full bg-[#7c3aed]/15 px-1.5 text-[10px] font-bold leading-[18px] text-[#7c3aed]">Learned</span>}
                   <select value={k.store_code ?? ""} onChange={(e) => setKb(kb.map((x, j) => (j === i ? { ...x, store_code: e.target.value || null } : x)))}
                     className="rounded border wa-line bg-transparent px-1 text-[12px]">
                     <option value="">Both</option><option value="LM">LM</option><option value="TS">TS</option>
