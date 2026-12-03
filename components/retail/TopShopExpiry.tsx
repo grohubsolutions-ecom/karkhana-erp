@@ -63,6 +63,9 @@ export default function TopShopExpiry() {
 
   const load = useCallback(async (): Promise<ExpiryRow[]> => {
     if (!isSupabaseConfigured || !supabase) return [];
+    /* Only somebody who can change the rates is asked; shop staff see nothing. */
+    const { data: can } = await supabase.rpc("retail_can", { p_code: "retail.commissions.manage" });
+    if (can !== true) { setRows([]); return []; }
     const { data, error } = await supabase.rpc("retail_ts_comm_expiry", { p_days: DAYS });
     /* A permission error is not "nothing expired" — show nothing rather than a
        confident all-clear. */
