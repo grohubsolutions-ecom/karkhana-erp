@@ -64,6 +64,7 @@ import { useStaleRates, reloadStale, staleSeen, markStaleSeen, findDhaBranch, fi
 import { useShopScope } from "@/lib/retailShop";
 import { shareOrCopy } from "@/lib/retailShare";
 import { StatementButton } from "@/components/retail/StatementSheet";
+import TopShopExpiry from "@/components/retail/TopShopExpiry";
 /* THE RATE SHEET ARRIVES AS A FILE, NOT AS TYPING.
  *
  * Item Rates is a table of thousands of barcodes and there was no way to get a
@@ -1736,6 +1737,8 @@ ${tableHtml}
         <div className="mt-4 flex justify-end"><button onClick={() => setStaleOpen(false)} className={`${btnGhost} max-md:w-full`}>Close</button></div>
       </Modal>
 
+      {/* TopShop 45-day commission expiry: asks before any rate is removed. */}
+      <TopShopExpiry />
       <PreviewNote />
     </Shell>
   );
