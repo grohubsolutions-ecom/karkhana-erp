@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ShoppingCart, Camera, Minus, Plus, Trash2, Percent, Banknote, CreditCard, Smartphone, NotebookPen, Undo2, Split, Search } from "lucide-react";
-import { PosPage, Big, Card, ErrorBar, Sheet, Field, Choices, CameraScanner, BillDone, inputCls } from "@/components/pos/ui";
+import { PosPage, Big, Card, ErrorBar, Sheet, Field, Choices, CameraScanner, BillDone, PickTile, inputCls } from "@/components/pos/ui";
 import { beep, bumpStock, findByBarcode, n0, pos, rs, smartFind, useCatalog, useShop, uuid, type Item, type Receipt } from "@/lib/pos";
 
 type Line = { item: Item; qty: number };
@@ -97,8 +97,8 @@ export default function SalePage() {
   }
 
   return (
-    <PosPage title="Sale" Icon={ShoppingCart} tone="bg-[#15803d]"
-      right={<button onClick={() => setRetOpen(true)} className="flex h-12 items-center gap-1.5 rounded-full bg-[#c2410c] px-4 text-[14px] font-extrabold"><Undo2 size={18} /> Return</button>}>
+    <PosPage title="Sale" subtitle="Scan each item, then press Pay. Prices come from the product list."
+      right={<button onClick={() => setRetOpen(true)} className="flex items-center justify-center gap-2 rounded-full border border-line bg-surface px-4 py-2 text-[13px] font-semibold text-ink transition hover:bg-panel dark:border-white/10 dark:bg-white/[0.06] dark:text-white dark:hover:bg-white/[0.12]"><Undo2 size={14} /> Return</button>}>
       <ErrorBar msg={err || catErr} onClose={() => setErr("")} />
 
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
@@ -111,15 +111,15 @@ export default function SalePage() {
                 className={`${inputCls} h-16 pl-12 text-[20px] ${flash === "ok" ? "!border-[#15803d] bg-success-soft" : flash === "bad" ? "!border-danger bg-danger-soft" : ""}`} />
             </div>
             <button type="button" onClick={() => setCam(true)} aria-label="Scan with camera"
-              className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-ink text-white lg:hidden"><Camera size={28} /></button>
+              className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl2 bg-ink text-white lg:hidden"><Camera size={28} /></button>
             {hits.length > 0 && (
-              <div className="absolute left-0 right-0 top-[72px] z-20 max-h-[60dvh] overflow-y-auto rounded-2xl border-2 border-line bg-surface shadow-card dark:border-white/10 dark:bg-[#201c17]">
+              <div className="absolute left-0 right-0 top-[72px] z-20 max-h-[60dvh] overflow-y-auto rounded-xl2 border border-line bg-surface dark:border-white/[0.06] dark:bg-[#201c17]">
                 {hits.map((it) => (
                   <button type="button" key={it.id} onClick={() => add(it)}
                     className="flex w-full items-center gap-3 border-b border-line px-4 py-3 text-left last:border-0 active:bg-panel dark:border-white/10">
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[16px] font-bold text-ink dark:text-white">{it.n}</span>
-                      <span className="block text-[12px] font-semibold text-muted">{it.b} · {it.d ?? "—"} · stock {it.q}</span>
+                      <span className="block truncate text-[16px] font-semibold text-ink dark:text-[#e7e2d8]">{it.n}</span>
+                      <span className="block text-[12px] text-muted dark:text-[#a89f93]">{it.b} · {it.d ?? "—"} · stock {it.q}</span>
                     </span>
                     <span className="text-[17px] font-extrabold tabular-nums text-ink dark:text-white">{rs(it.p)}</span>
                   </button>
@@ -139,8 +139,8 @@ export default function SalePage() {
             {cart.map((l) => (
               <Card key={l.item.id} className="flex items-center gap-3 !p-3">
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[17px] font-extrabold text-ink dark:text-white">{l.item.n}</div>
-                  <div className="text-[13px] font-semibold text-muted">{l.item.b} · {rs(l.item.p)} each{l.item.q - l.qty < 0 ? " · stock shows 0" : ""}</div>
+                  <div className="truncate text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">{l.item.n}</div>
+                  <div className="text-[13px] text-muted dark:text-[#a89f93]">{l.item.b} · {rs(l.item.p)} each{l.item.q - l.qty < 0 ? " · stock shows 0" : ""}</div>
                 </div>
                 <div className="flex items-center gap-1">
                   <button onClick={() => setQty(l.item.id, l.qty - 1)} aria-label="Less" className="flex h-12 w-12 items-center justify-center rounded-full bg-panel text-ink dark:bg-white/10 dark:text-white">{l.qty === 1 ? <Trash2 size={20} className="text-danger" /> : <Minus size={22} />}</button>
@@ -155,37 +155,37 @@ export default function SalePage() {
 
         {/* The total and the two buttons. Beside the list on a laptop; stuck to
             the bottom of the screen on a phone so it is never scrolled away. */}
-        <div className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:border-t max-lg:border-line max-lg:bg-surface max-lg:p-3 max-lg:shadow-card max-lg:dark:bg-[#201c17] lg:sticky lg:top-24 lg:self-start">
+        <div className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-30 max-lg:border-t max-lg:border-line max-lg:bg-surface/95 max-lg:p-3 max-lg:backdrop-blur max-md:bottom-[calc(76px+env(safe-area-inset-bottom))] max-md:mx-2.5 max-md:rounded-card max-md:border max-lg:dark:border-white/[0.08] max-lg:dark:bg-[#201c17]/95 lg:sticky lg:top-6 lg:self-start">
           <Card className="max-lg:!border-0 max-lg:!p-0 max-lg:!shadow-none">
             <div className="flex items-end justify-between gap-3">
               <div>
-                <div className="text-[13px] font-bold text-muted">{pieces} items{disc > 0 ? ` · discount ${rs(disc)}` : ""}</div>
+                <div className="text-[13px] font-medium text-muted dark:text-[#a89f93]">{pieces} items{disc > 0 ? ` · discount ${rs(disc)}` : ""}</div>
                 <div className="text-[13px] font-extrabold uppercase tracking-wide text-muted">Total</div>
               </div>
               <div className="text-[40px] font-extrabold leading-none tabular-nums text-ink dark:text-white">{rs(total)}</div>
             </div>
             <div className="mt-3 grid grid-cols-[auto_1fr] gap-2">
-              <Big Icon={Percent} tone="bg-amber text-ink" disabled={!cart.length} onClick={() => setDiscOpen(true)} className="!px-4">Discount</Big>
-              <Big Icon={Banknote} tone="bg-[#15803d] text-white" disabled={!cart.length} onClick={() => setPayOpen(true)} className="!text-[20px]">PAY</Big>
+              <Big Icon={Percent} tone="soft" disabled={!cart.length} onClick={() => setDiscOpen(true)} className="!px-4">Discount</Big>
+              <Big Icon={Banknote} tone="go" disabled={!cart.length} onClick={() => setPayOpen(true)} className="!text-[15px]">PAY</Big>
             </div>
           </Card>
         </div>
       </div>
-      <div className="h-40 lg:hidden" />
+      <div className="h-56 lg:hidden" />
 
       {cam && <CameraScanner onClose={() => setCam(false)} onCode={(c) => { scan(c); }} />}
 
       <Sheet open={discOpen} onClose={() => setDiscOpen(false)} title="Discount">
-        <p className="mb-3 text-[14px] font-bold text-muted">This shop may give up to {rs(maxDisc)} on this bill ({n0(shop?.max_discount_pct)}%).</p>
+        <p className="mb-3 text-[14px] font-medium text-muted dark:text-[#a89f93]">This shop may give up to {rs(maxDisc)} on this bill ({n0(shop?.max_discount_pct)}%).</p>
         <Field label="Discount in rupees">
           <input value={discount || ""} onChange={(e) => setDiscount(Math.max(0, n0(e.target.value)))} inputMode="numeric" className={inputCls} placeholder="0" />
         </Field>
         <div className="mt-2 flex gap-2">
-          {[5, 10].map((p) => <button key={p} onClick={() => setDiscount(Math.floor(gross * p / 100))} className="h-12 flex-1 rounded-2xl bg-panel text-[16px] font-extrabold text-ink dark:bg-white/10 dark:text-white">{p}%</button>)}
-          <button onClick={() => { setDiscount(0); setReason(""); }} className="h-12 flex-1 rounded-2xl bg-danger-soft text-[16px] font-extrabold text-[#8a2d22]">None</button>
+          {[5, 10].map((p) => <button key={p} onClick={() => setDiscount(Math.floor(gross * p / 100))} className="h-12 flex-1 rounded-xl2 bg-panel text-[16px] font-extrabold text-ink dark:bg-white/10 dark:text-white">{p}%</button>)}
+          <button onClick={() => { setDiscount(0); setReason(""); }} className="h-12 flex-1 rounded-xl2 bg-danger-soft text-[16px] font-extrabold text-[#8a2d22]">None</button>
         </div>
         <div className="mt-4"><Field label="Why? (must choose)"><Choices options={DISCOUNT_REASONS} value={reason} onChange={setReason} /></Field></div>
-        <Big className="mt-5 w-full" tone="bg-ink text-white" disabled={disc > 0 && !reason} onClick={() => setDiscOpen(false)}>OK</Big>
+        <Big className="mt-5 w-full" tone="primary" disabled={disc > 0 && !reason} onClick={() => setDiscOpen(false)}>OK</Big>
       </Sheet>
 
       {payOpen && (
@@ -248,10 +248,10 @@ function PaySheet({ total, onClose, onPay }: {
   }
 
   const M: { k: Method; label: string; sub: string; Icon: typeof Banknote; tone: string }[] = [
-    { k: "cash", label: "CASH", sub: "Naqad", Icon: Banknote, tone: "bg-[#15803d]" },
-    { k: "card", label: "CARD", sub: "Machine", Icon: CreditCard, tone: "bg-[#1d4ed8]" },
-    { k: "jazzcash", label: "JAZZCASH", sub: "Mobile", Icon: Smartphone, tone: "bg-[#dc2626]" },
-    { k: "credit", label: "UDHAAR", sub: "Credit", Icon: NotebookPen, tone: "bg-[#b45309]" },
+    { k: "cash", label: "CASH", sub: "Naqad", Icon: Banknote, tone: "bg-success-soft" },
+    { k: "card", label: "CARD", sub: "Machine", Icon: CreditCard, tone: "bg-periwinkle-soft" },
+    { k: "jazzcash", label: "JAZZCASH", sub: "Mobile", Icon: Smartphone, tone: "bg-salmon-soft" },
+    { k: "credit", label: "UDHAAR", sub: "Credit", Icon: NotebookPen, tone: "bg-amber-soft" },
   ];
 
   return (
@@ -259,13 +259,10 @@ function PaySheet({ total, onClose, onPay }: {
       <ErrorBar msg={err} />
       <div className="grid grid-cols-2 gap-2">
         {M.map(({ k, label, sub, Icon, tone }) => (
-          <button key={k} onClick={() => setMethod(k)}
-            className={`flex min-h-[84px] flex-col items-center justify-center rounded-2xl text-white ${tone} ${method === k ? "ring-4 ring-ink ring-offset-2 dark:ring-white" : "opacity-60"}`}>
-            <Icon size={28} /><span className="text-[16px] font-extrabold">{label}</span><span className="text-[11px] font-semibold opacity-90">{sub}</span>
-          </button>
+          <PickTile key={k} label={label} sub={sub} Icon={Icon} tint={tone} on={method === k} onClick={() => setMethod(k)} />
         ))}
       </div>
-      <button onClick={() => setMethod("split")} className={`mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 text-[14px] font-extrabold ${method === "split" ? "border-ink bg-ink text-white" : "border-line text-ink dark:border-white/15 dark:text-white"}`}>
+      <button onClick={() => setMethod("split")} className={`mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-xl2 border-2 text-[14px] font-extrabold ${method === "split" ? "border-ink bg-ink text-white" : "border-line text-ink dark:border-white/15 dark:text-white"}`}>
         <Split size={18} /> Part cash, part card
       </button>
 
@@ -275,11 +272,11 @@ function PaySheet({ total, onClose, onPay }: {
             <input value={received} onChange={(e) => setReceived(e.target.value)} inputMode="numeric" placeholder={String(Math.round(total))} className={`${inputCls} h-16 text-[26px]`} />
           </Field>
           <div className="mt-2 flex gap-2">
-            <button onClick={() => setReceived("")} className="h-12 flex-1 rounded-2xl bg-panel text-[14px] font-extrabold text-ink dark:bg-white/10 dark:text-white">Exact</button>
-            {notes.map((v) => <button key={v} onClick={() => setReceived(String(v))} className="h-12 flex-1 rounded-2xl bg-panel text-[15px] font-extrabold tabular-nums text-ink dark:bg-white/10 dark:text-white">{v.toLocaleString("en-PK")}</button>)}
+            <button onClick={() => setReceived("")} className="h-12 flex-1 rounded-xl2 bg-panel text-[14px] font-extrabold text-ink dark:bg-white/10 dark:text-white">Exact</button>
+            {notes.map((v) => <button key={v} onClick={() => setReceived(String(v))} className="h-12 flex-1 rounded-xl2 bg-panel text-[15px] font-extrabold tabular-nums text-ink dark:bg-white/10 dark:text-white">{v.toLocaleString("en-PK")}</button>)}
           </div>
           {received !== "" && (
-            <div className={`mt-3 rounded-2xl p-4 text-center ${change >= 0 ? "bg-success-soft text-[#15803d]" : "bg-danger-soft text-[#8a2d22]"}`}>
+            <div className={`mt-3 rounded-xl2 p-4 text-center ${change >= 0 ? "bg-success-soft text-[#15803d]" : "bg-danger-soft text-[#8a2d22]"}`}>
               <div className="text-[13px] font-extrabold">{change >= 0 ? "Give back / Wapas dein" : "Still short / Kam hain"}</div>
               <div className="text-[36px] font-extrabold leading-none tabular-nums">{rs(Math.abs(change))}</div>
             </div>
@@ -306,7 +303,7 @@ function PaySheet({ total, onClose, onPay }: {
           <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="03xx xxxxxxx" className={inputCls} />
         </Field>
       </div>
-      <Big className="mt-5 w-full !min-h-[68px] !text-[22px]" tone="bg-[#15803d] text-white" disabled={!ok} busy={busy} onClick={go}>DONE · {rs(total)}</Big>
+      <Big className="mt-5 w-full !min-h-[54px] !text-[15px]" tone="go" disabled={!ok} busy={busy} onClick={go}>DONE · {rs(total)}</Big>
     </Sheet>
   );
 }
@@ -349,15 +346,15 @@ function ReturnSheet({ branch, onClose, onDone }: { branch: number; onClose: () 
       <ErrorBar msg={err} />
       <form onSubmit={find} className="flex gap-2">
         <input value={no} onChange={(e) => setNo(e.target.value)} inputMode="numeric" placeholder="Bill number on the receipt" className={inputCls} autoFocus />
-        <Big type="submit" tone="bg-ink text-white" busy={busy && !bill}>Find</Big>
+        <Big type="submit" tone="primary" busy={busy && !bill}>Find</Big>
       </form>
       {bill && (
         <div className="mt-4">
-          <p className="text-[14px] font-bold text-muted">Bill {bill.invoice_no} · {bill.sale_date} · {rs(bill.net)}. Choose what came back:</p>
+          <p className="text-[14px] font-medium text-muted dark:text-[#a89f93]">Bill {bill.invoice_no} · {bill.sale_date} · {rs(bill.net)}. Choose what came back:</p>
           <div className="mt-2 space-y-2">
             {bill.lines.map((l) => (
-              <div key={l.id} className="flex items-center gap-3 rounded-2xl border border-line p-3 dark:border-white/10">
-                <div className="min-w-0 flex-1"><div className="truncate text-[16px] font-bold text-ink dark:text-white">{l.name}</div><div className="text-[12px] font-semibold text-muted">Bought {l.qty} · {rs(l.net / l.qty)} each</div></div>
+              <div key={l.id} className="flex items-center gap-3 rounded-xl2 border border-line p-3 dark:border-white/10">
+                <div className="min-w-0 flex-1"><div className="truncate text-[16px] font-semibold text-ink dark:text-[#e7e2d8]">{l.name}</div><div className="text-[12px] text-muted dark:text-[#a89f93]">Bought {l.qty} · {rs(l.net / l.qty)} each</div></div>
                 <button onClick={() => setQty({ ...qty, [l.id]: Math.max(0, (qty[l.id] ?? 0) - 1) })} className="flex h-11 w-11 items-center justify-center rounded-full bg-panel text-ink dark:bg-white/10 dark:text-white"><Minus size={20} /></button>
                 <span className="w-7 text-center text-[20px] font-extrabold tabular-nums text-ink dark:text-white">{qty[l.id] ?? 0}</span>
                 <button onClick={() => setQty({ ...qty, [l.id]: Math.min(l.qty, (qty[l.id] ?? 0) + 1) })} className="flex h-11 w-11 items-center justify-center rounded-full bg-panel text-ink dark:bg-white/10 dark:text-white"><Plus size={20} /></button>
@@ -365,7 +362,7 @@ function ReturnSheet({ branch, onClose, onDone }: { branch: number; onClose: () 
             ))}
           </div>
           <div className="mt-4"><Field label="Why? (must choose)"><Choices options={RETURN_REASONS} value={reason} onChange={setReason} /></Field></div>
-          <Big className="mt-5 w-full" Icon={Undo2} tone="bg-[#c2410c] text-white" disabled={!picked.length || !reason} busy={busy} onClick={go}>Take back &amp; refund</Big>
+          <Big className="mt-5 w-full" Icon={Undo2} tone="warn" disabled={!picked.length || !reason} busy={busy} onClick={go}>Take back &amp; refund</Big>
         </div>
       )}
     </Sheet>

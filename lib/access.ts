@@ -135,6 +135,12 @@ export const ROUTE_PERMS: Record<string, string[] | null> = {
   "/shop-testing/stock-in": ["pos.stock", "pos.manage"],
   "/shop-testing/products": ["pos.stock", "pos.manage"],
   "/shop-testing/reports": ["pos.reports", "pos.manage"],
+  /* 0139 — Head Office runs the stock. Sending is a stock job; receiving and
+     counting are done by the shop itself; the overview is for the office. */
+  "/shop-testing/transfer": ["pos.stock", "pos.manage"],
+  "/shop-testing/receive": ["pos.sell", "pos.manage"],
+  "/shop-testing/count": ["pos.sell", "pos.stock", "pos.manage"],
+  "/shop-testing/office": ["pos.reports", "pos.manage"],
   "/me": null,
 };
 

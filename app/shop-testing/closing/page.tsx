@@ -53,29 +53,29 @@ export default function ClosingPage() {
   const Row = ({ label, sub, value, sign }: { label: string; sub?: string; value: number; sign?: "+" | "−" | "=" }) => (
     <div className={`flex items-center justify-between gap-3 py-2.5 ${sign === "=" ? "border-t-2 border-ink dark:border-white" : ""}`}>
       <span className="w-6 text-center text-[20px] font-extrabold text-muted">{sign === "=" ? "=" : sign ?? ""}</span>
-      <span className="flex-1"><span className={`block font-bold text-ink dark:text-white ${sign === "=" ? "text-[17px] font-extrabold" : "text-[15px]"}`}>{label}</span>{sub && <span className="block text-[12px] font-semibold text-muted">{sub}</span>}</span>
+      <span className="flex-1"><span className={`block font-semibold text-ink dark:text-[#e7e2d8] ${sign === "=" ? "text-[17px] font-extrabold" : "text-[15px]"}`}>{label}</span>{sub && <span className="block text-[12px] text-muted dark:text-[#a89f93]">{sub}</span>}</span>
       <span className={`tabular-nums text-ink dark:text-white ${sign === "=" ? "text-[26px] font-extrabold" : "text-[18px] font-bold"}`}>{rs(value)}</span>
     </div>
   );
 
   return (
-    <PosPage title="Closing" Icon={Lock} tone="bg-[#1d4ed8]">
+    <PosPage title="Closing" subtitle="Count the cash in the drawer and close the day. A difference needs a reason.">
       <ErrorBar msg={err} onClose={() => setErr("")} />
-      {!day ? <p className="py-10 text-center font-bold text-muted">Loading…</p> : (
+      {!day ? <p className="py-10 text-center font-medium text-muted dark:text-[#a89f93]">Loading…</p> : (
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-4">
             <Card>
-              <h2 className="text-[16px] font-extrabold text-ink dark:text-white">Today&apos;s sale · {day.bills} bills{day.returns ? ` · ${day.returns} returns` : ""}</h2>
+              <h2 className="text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">Today&apos;s sale · {day.bills} bills{day.returns ? ` · ${day.returns} returns` : ""}</h2>
               <div className="mt-1 text-[34px] font-extrabold tabular-nums text-ink dark:text-white">{rs(day.net_sales)}</div>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 {[{ l: "Cash", v: day.cash_sales - day.cash_refunds, I: Banknote, t: "bg-success-soft" }, { l: "Card", v: day.card_sales, I: CreditCard, t: "bg-periwinkle-soft" },
                   { l: "JazzCash", v: day.jazz_sales, I: Smartphone, t: "bg-danger-soft" }, { l: "Udhaar", v: day.credit_sales, I: NotebookPen, t: "bg-amber-soft" }].map(({ l, v, I, t }) => (
-                  <div key={l} className={`rounded-2xl p-3 ${t}`}><div className="flex items-center gap-1.5 text-[12px] font-extrabold text-ink"><I size={15} /> {l}</div><div className="text-[18px] font-extrabold tabular-nums text-ink">{rs(v)}</div></div>
+                  <div key={l} className={`rounded-xl2 p-3 ${t}`}><div className="flex items-center gap-1.5 text-[12px] font-extrabold text-ink"><I size={15} /> {l}</div><div className="text-[18px] font-extrabold tabular-nums text-ink">{rs(v)}</div></div>
                 ))}
               </div>
             </Card>
             <Card>
-              <h2 className="text-[16px] font-extrabold text-ink dark:text-white">Cash that should be in the drawer</h2>
+              <h2 className="text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">Cash that should be in the drawer</h2>
               <Row label="Cash from yesterday" sub="Kal ka cash" value={day.opening_cash} />
               <Row sign="+" label="Cash sales" sub="Naqad bikri" value={day.cash_sales} />
               <Row sign="−" label="Refunds given" sub="Wapsi" value={day.cash_refunds} />
@@ -87,22 +87,22 @@ export default function ClosingPage() {
           {day.closed ? (
             <Card className="self-start text-center">
               <CheckCircle2 size={64} className="mx-auto text-[#15803d]" />
-              <h2 className="mt-2 text-[22px] font-extrabold text-ink dark:text-white">Day is closed</h2>
-              <p className="text-[14px] font-semibold text-muted">by {day.closed.closed_name ?? "staff"} · {new Date(day.closed.closed_at).toLocaleTimeString("en-PK", { timeStyle: "short" })}</p>
+              <h2 className="mt-2 text-[17px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">Day is closed</h2>
+              <p className="text-[14px] text-muted dark:text-[#a89f93]">by {day.closed.closed_name ?? "staff"} · {new Date(day.closed.closed_at).toLocaleTimeString("en-PK", { timeStyle: "short" })}</p>
               <div className="mt-4 grid grid-cols-2 gap-2 text-left">
-                <div className="rounded-2xl bg-panel p-3 dark:bg-white/10"><div className="text-[12px] font-bold text-muted">Counted</div><div className="text-[20px] font-extrabold tabular-nums text-ink dark:text-white">{rs(day.closed.counted_cash)}</div></div>
-                <div className={`rounded-2xl p-3 ${Math.abs(day.closed.difference) < 1 ? "bg-success-soft" : "bg-danger-soft"}`}><div className="text-[12px] font-bold text-ink">Difference</div><div className="text-[20px] font-extrabold tabular-nums text-ink">{day.closed.difference > 0 ? "+" : ""}{rs(day.closed.difference)}</div></div>
+                <div className="rounded-xl2 bg-panel p-3 dark:bg-white/10"><div className="text-[12px] font-medium text-muted dark:text-[#a89f93]">Counted</div><div className="text-[20px] font-extrabold tabular-nums text-ink dark:text-white">{rs(day.closed.counted_cash)}</div></div>
+                <div className={`rounded-xl2 p-3 ${Math.abs(day.closed.difference) < 1 ? "bg-success-soft" : "bg-danger-soft"}`}><div className="text-[12px] font-bold text-ink">Difference</div><div className="text-[20px] font-extrabold tabular-nums text-ink">{day.closed.difference > 0 ? "+" : ""}{rs(day.closed.difference)}</div></div>
               </div>
-              {day.closed.note && <p className="mt-3 rounded-2xl bg-amber-soft p-3 text-left text-[14px] font-semibold text-ink">{day.closed.note}</p>}
-              {can(["pos.manage"]) && <Big className="mt-4 w-full" Icon={LockOpen} tone="bg-panel text-ink" busy={busy} onClick={reopen}>Reopen this day</Big>}
+              {day.closed.note && <p className="mt-3 rounded-xl2 bg-amber-soft p-3 text-left text-[14px] font-semibold text-ink">{day.closed.note}</p>}
+              {can(["pos.manage"]) && <Big className="mt-4 w-full" Icon={LockOpen} tone="soft" busy={busy} onClick={reopen}>Reopen this day</Big>}
             </Card>
           ) : (
             <Card className="self-start">
-              <h2 className="text-[18px] font-extrabold text-ink dark:text-white">Count the cash in the drawer</h2>
-              <p className="text-[14px] font-semibold text-muted">Galley ka cash gin kar likhein</p>
+              <h2 className="text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">Count the cash in the drawer</h2>
+              <p className="text-[14px] text-muted dark:text-[#a89f93]">Galley ka cash gin kar likhein</p>
               <input value={counted} onChange={(e) => setCounted(e.target.value)} inputMode="numeric" placeholder="0" className={`${inputCls} mt-3 h-20 text-center text-[38px]`} />
               {diff !== null && (
-                <div className={`mt-3 rounded-2xl p-4 text-center ${Math.abs(diff) < 1 ? "bg-success-soft text-[#15803d]" : diff < 0 ? "bg-danger-soft text-[#8a2d22]" : "bg-amber-soft text-[#92400e]"}`}>
+                <div className={`mt-3 rounded-xl2 p-4 text-center ${Math.abs(diff) < 1 ? "bg-success-soft text-[#15803d]" : diff < 0 ? "bg-danger-soft text-[#8a2d22]" : "bg-amber-soft text-[#92400e]"}`}>
                   <div className="text-[14px] font-extrabold">{Math.abs(diff) < 1 ? "Cash is correct · Cash theek hai" : diff < 0 ? "Cash is SHORT · Cash kam hai" : "Cash is OVER · Cash zyada hai"}</div>
                   {Math.abs(diff) >= 1 && <div className="text-[34px] font-extrabold leading-none tabular-nums">{rs(Math.abs(diff))}</div>}
                 </div>
@@ -110,9 +110,9 @@ export default function ClosingPage() {
               {diff !== null && Math.abs(diff) >= 1 && (
                 <div className="mt-3"><Field label="Reason (must write)"><input value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} /></Field></div>
               )}
-              <Big className="mt-4 w-full !min-h-[68px] !text-[22px]" Icon={Lock} tone="bg-[#1d4ed8] text-white" busy={busy}
+              <Big className="mt-4 w-full !min-h-[54px] !text-[15px]" Icon={Lock} tone="primary" busy={busy}
                 disabled={counted === "" || (diff !== null && Math.abs(diff) >= 1 && !note.trim())} onClick={close}>CLOSE THE DAY</Big>
-              <p className="mt-2 text-center text-[12px] font-semibold text-muted">After closing, no more bills today.</p>
+              <p className="mt-2 text-center text-[12px] text-muted dark:text-[#a89f93]">After closing, no more bills today.</p>
             </Card>
           )}
         </div>

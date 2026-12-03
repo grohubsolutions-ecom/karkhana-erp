@@ -12,6 +12,10 @@ import { supabase } from "@/lib/supabase";
 
 export type PosShop = {
   branch_id: number; name: string; catalog: "TS" | "FC_DHA" | "FC_PG";
+  /** 'ho' is Head Office: stock comes in and goes out there, nothing is sold. */
+  kind: "shop" | "ho";
+  /** true where the shop receives its own stock (Head Office, Fashion Collection). */
+  own_stock: boolean;
   max_discount_pct: number; return_days: number;
   receipt_title: string | null; receipt_address: string | null; receipt_phone: string | null; receipt_footer: string | null;
 };
@@ -66,14 +70,8 @@ export function useShops() {
     if (shopsCache || !supabase) { setLoading(false); return; }
     let live = true;
     (async () => {
-      const [a, b] = await Promise.all([
-        supabase!.from("pos_shops").select("*").eq("enabled", true),
-        supabase!.from("retail_branches").select("id,name"),
-      ]);
-      const names = new Map(((b.data as { id: number; name: string }[]) ?? []).map((r) => [r.id, r.name]));
-      shopsCache = ((a.data as PosShop[]) ?? [])
-        .map((s) => ({ ...s, name: names.get(s.branch_id) ?? s.receipt_title ?? "Shop " + s.branch_id }))
-        .sort((x, y) => x.name.localeCompare(y.name));
+      /* Only the shops this login may use. A cashier gets exactly one. */
+      try { shopsCache = (await pos<PosShop[]>("pos_my_shops")) ?? []; } catch { shopsCache = []; }
       if (live) { setShops(shopsCache); setLoading(false); }
     })();
     return () => { live = false; };
