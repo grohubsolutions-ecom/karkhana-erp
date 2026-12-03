@@ -11,7 +11,14 @@ const STORES = [
   { code: "ALL", label: "All stores", color: "#141414" },
   { code: "LM", label: "Little Minors", color: "#A6C0E6" },
   { code: "TS", label: "TopShop", color: "#EBA98F" },
-  { code: "TRZ", label: "Trenzee", color: "#D2B9EA" },
+];
+/* Columns of the "Total sales breakdown" card. Daraz replaced Trenzee (Dec 2026):
+   its figures come from the uploaded Seller Center files (hub_daraz_sales_breakdown),
+   not Shopify, so it is a column here but not a choice in the store picker. */
+const BREAKDOWN_COLS = [
+  { code: "LM", label: "Little Minors", color: "#A6C0E6" },
+  { code: "TS", label: "TopShop", color: "#EBA98F" },
+  { code: "DRZ", label: "Daraz", color: "#F57224" },
 ];
 const PIE = ["#A6C0E6", "#D2B9EA", "#EBA98F", "#EFD0A6", "#EDA6D0", "#B4ABA0"];
 
@@ -229,17 +236,30 @@ export default function HubDashboard() {
       const t = o.error ? null : (o.data as ShopifySalesRow[] | null)?.find((x) => x.is_total);
       return t ? fromH308(t) : null;
     };
-    const storeCodes = STORES.filter((s) => s.code !== "ALL").map((s) => s.code);
+    const daraz = async (a: typeof args): Promise<SalesBreakdown | null> => {
+      const r = await supabase!.rpc("hub_daraz_sales_breakdown", { p_from: a.p_from, p_to: a.p_to });
+      return r.error ? null : ((r.data as SalesBreakdown[] | null)?.[0] ?? null);
+    };
+    /* "All stores" = Shopify total + Daraz. */
+    const plus = (x: SalesBreakdown | null, y: SalesBreakdown | null): SalesBreakdown | null => {
+      if (!x) return y; if (!y) return x;
+      const o = { ...x };
+      (Object.keys(o) as (keyof SalesBreakdown)[]).forEach((k) => { o[k] = Number(x[k] || 0) + Number(y[k] || 0); });
+      return o;
+    };
+    const allSales = async (a: typeof args): Promise<SalesBreakdown | null> =>
+      a.p_store ? salesFor(a) : plus(await salesFor(a), await daraz(a));
+    const storeCodes = BREAKDOWN_COLS.map((s) => s.code);
     const [sum, br, rt, cnt, cx, sNow, sPrev, sStores] = await Promise.all([
       supabase.rpc("hub_dashboard_summary", args),
       supabase.rpc("hub_dashboard_breakdown", args),
       supabase.rpc("hub_return_rates", { p_months: 3 }),
       supabase.rpc("hub_dashboard_counts", args),
       supabase.rpc("hub_dashboard_cancellations", args),
-      salesFor(args),
-      prev ? salesFor({ ...args, p_from: prev[0], p_to: prev[1] }) : Promise.resolve(null),
+      allSales(args),
+      prev ? allSales({ ...args, p_from: prev[0], p_to: prev[1] }) : Promise.resolve(null),
       store === "ALL"
-        ? Promise.all(storeCodes.map((c) => salesFor({ ...args, p_store: c })))
+        ? Promise.all(storeCodes.map((c) => (c === "DRZ" ? daraz(args) : salesFor({ ...args, p_store: c }))))
         : Promise.resolve([] as (SalesBreakdown | null)[]),
     ]);
     if (my !== reqId.current) return;          // superseded by a newer request
@@ -551,7 +571,7 @@ export default function HubDashboard() {
               <thead>
                 <tr className="text-[11.5px] font-semibold text-muted dark:text-[#a89f93]">
                   <th className="px-2.5 py-2 text-left font-semibold">&nbsp;</th>
-                  {STORES.filter((s) => s.code !== "ALL").map((s) => (
+                  {BREAKDOWN_COLS.map((s) => (
                     <th key={s.code} className="px-2.5 py-2 text-right font-semibold">
                       <span className="inline-flex items-center gap-1.5">
                         <span className="h-2 w-2 rounded-full" style={{ background: s.color }} />{s.label}
@@ -572,7 +592,7 @@ export default function HubDashboard() {
                   return (
                     <tr key={row.key}>
                       <td className={`rounded-l-lg px-2.5 py-2.5 text-blue-700 dark:text-[#9db8f0] ${bg}`}>{row.label}</td>
-                      {STORES.filter((s) => s.code !== "ALL").map((s) => {
+                      {BREAKDOWN_COLS.map((s) => {
                         const sv = Number(salesByStore[s.code]?.[row.key] ?? 0);
                         return (
                           <td key={s.code} className={`whitespace-nowrap px-2.5 py-2.5 text-right text-ink dark:text-[#f4f1ea] ${strong ? "font-semibold" : ""} ${bg}`}>
