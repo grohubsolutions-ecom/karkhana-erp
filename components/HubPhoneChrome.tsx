@@ -1,5 +1,6 @@
 "use client";
 import { useWaUnread } from "@/components/whatsapp/useWaUnread";
+import { useCallPending } from "@/components/calling/useCallPending";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -104,6 +105,8 @@ export function HubTabBar() {
   const { ready, can } = usePermissions();
   /* 30 Nov 2026: unread WhatsApp chats as a green number on its tab. */
   const waN = useWaUnread(ready && can(["hub.whatsapp.view", "hub.whatsapp.reply"]));
+  /* 3 Dec 2026: calls waiting, as an orange number on the Calling tab. */
+  const callN = useCallPending(ready && can(["hub.calling.work", "hub.calling.manage"]));
   if (!ready) return <nav className="hub-tabbar fixed inset-x-0 bottom-0 z-40 h-[calc(60px+env(safe-area-inset-bottom))] border-t border-line bg-surface md:hidden dark:border-white/[0.06] dark:bg-[#201c17]" />;
   const nav = visibleNav(can);
   if (nav.length < 2) return null;
@@ -121,6 +124,9 @@ export function HubTabBar() {
                 <n.Icon size={19} strokeWidth={on ? 2.4 : 2} />
                 {n.href === "/online/whatsapp" && waN > 0 && (
                   <span className="absolute -right-0.5 -top-1 min-w-[18px] rounded-full bg-[#25d366] px-1 text-center text-[10px] font-bold leading-[18px] text-white">{waN > 99 ? "99+" : waN}</span>
+                )}
+                {n.href === "/online/calling" && callN > 0 && (
+                  <span className="absolute -right-0.5 -top-1 min-w-[18px] rounded-full bg-[#f59e0b] px-1 text-center text-[10px] font-bold leading-[18px] text-white">{callN > 99 ? "99+" : callN}</span>
                 )}
               </span>
               <span className="max-w-full truncate px-0.5">{n.short}</span>
