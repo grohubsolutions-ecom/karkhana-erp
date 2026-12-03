@@ -41,7 +41,10 @@ export function ShopPicker({ className = "" }: { className?: string }) {
       <span className="sr-only">Shop</span>
       <select value={shop.branch_id} onChange={(e) => setShopId(Number(e.target.value))}
         className="w-full rounded-xl2 border border-line bg-surface px-3 py-2.5 text-[13px] font-bold text-ink dark:border-white/10 dark:bg-white/[0.06] dark:text-white">
-        {shops.map((s) => <option key={s.branch_id} value={s.branch_id}>{s.name}</option>)}
+        {([["Fashion Collection", (c: string) => c !== "TS"], ["Topshop", (c: string) => c === "TS"]] as const).map(([label, mine]) => {
+          const list = shops.filter((s) => mine(s.catalog));
+          return list.length ? <optgroup key={label} label={label}>{list.map((s) => <option key={s.branch_id} value={s.branch_id}>{s.name}</option>)}</optgroup> : null;
+        })}
       </select>
     </label>
   );
