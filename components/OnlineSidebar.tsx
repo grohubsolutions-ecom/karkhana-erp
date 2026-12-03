@@ -9,6 +9,7 @@ import { usePermissions } from "@/lib/usePermissions";
 import ThemeToggle from "@/components/ThemeToggle";
 import { useIsHandheldWide } from "@/components/HubUI";
 import { useWaUnread } from "@/components/whatsapp/useWaUnread";
+import { useCallPending } from "@/components/calling/useCallPending";
 /* The list of places lives in hubNav, shared with the phone tab bar, and is
    filtered there by requiredFor — the prefix-aware lookup the page lock uses. */
 import { visibleNav, isActive } from "@/components/hubNav";
@@ -32,6 +33,8 @@ export default function OnlineSidebar({ open, onClose }: { open: boolean; onClos
   const visible = ready ? visibleNav(can) : [];
   /* 30 Nov 2026: unread WhatsApp chats as a green number beside WhatsApp. */
   const waN = useWaUnread(ready && can(["hub.whatsapp.view", "hub.whatsapp.reply"]));
+  /* 3 Dec 2026: calls waiting, as an orange number beside Calling Agent. */
+  const callN = useCallPending(ready && can(["hub.calling.work", "hub.calling.manage"]));
   const pathname = usePathname();
   const router = useRouter();
   /* Only where it slides may the hidden menu be taken out of reach of the
@@ -93,6 +96,9 @@ export default function OnlineSidebar({ open, onClose }: { open: boolean; onClos
                     <span className="flex-1">{label}</span>
                     {href === "/online/whatsapp" && waN > 0 && (
                       <span className="min-w-[22px] rounded-full bg-[#25d366] px-1.5 text-center text-[11px] font-bold leading-[20px] text-white">{waN > 99 ? "99+" : waN}</span>
+                    )}
+                    {href === "/online/calling" && callN > 0 && (
+                      <span className="min-w-[22px] rounded-full bg-[#f59e0b] px-1.5 text-center text-[11px] font-bold leading-[20px] text-white">{callN > 99 ? "99+" : callN}</span>
                     )}
                     {soon && <span className="rounded-full bg-panel px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-hint dark:bg-white/[0.06] dark:text-[#8a8175]">Soon</span>}
                   </Link>
