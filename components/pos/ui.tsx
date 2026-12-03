@@ -9,12 +9,13 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Camera, Loader2, MessageCircle, Printer, Store, X, type LucideIcon } from "lucide-react";
-import { rs, useShop, waLink, type Receipt } from "@/lib/pos";
+import { rs, useShop, useShops, waLink, type Receipt } from "@/lib/pos";
 
 export function PosPage({ title, Icon, tone = "bg-ink", back = "/shop-testing", right, children }: {
   title: string; Icon?: LucideIcon; tone?: string; back?: string | null; right?: React.ReactNode; children: React.ReactNode;
 }) {
   const shop = useShop();
+  const { shops } = useShops();
   return (
     <div className="min-h-[100dvh] bg-canvas pb-10 dark:bg-[#17140f]">
       <header className={`sticky top-0 z-30 flex items-center gap-3 px-3 py-3 text-white shadow-soft sm:px-5 ${tone}`}>
@@ -26,11 +27,15 @@ export function PosPage({ title, Icon, tone = "bg-ink", back = "/shop-testing", 
         {Icon && <Icon size={26} className="shrink-0" />}
         <h1 className="min-w-0 flex-1 truncate text-[20px] font-extrabold tracking-tight">{title}</h1>
         {right}
-        {shop && (
+        {shop && (shops.length > 1 ? (
           <Link href="/shop-testing?shop=1" className="flex max-w-[45%] items-center gap-1.5 rounded-full bg-white/20 px-3 py-2 text-[12px] font-bold">
             <Store size={14} className="shrink-0" /> <span className="truncate">{shop.name}</span>
           </Link>
-        )}
+        ) : (
+          <span className="flex max-w-[45%] items-center gap-1.5 rounded-full bg-white/20 px-3 py-2 text-[12px] font-bold">
+            <Store size={14} className="shrink-0" /> <span className="truncate">{shop.name}</span>
+          </span>
+        ))}
       </header>
       <div className="mx-auto w-full max-w-6xl px-3 pt-4 sm:px-5">{children}</div>
     </div>
