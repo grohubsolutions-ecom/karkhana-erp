@@ -76,20 +76,20 @@ export default function CountPage() {
   const extraP = review ? review.lines.filter((l) => l.variance > 0).reduce((s, l) => s + l.variance, 0) : 0;
 
   return (
-    <PosPage title="Stock count" Icon={ClipboardList} tone="bg-[#a16207]">
+    <PosPage title="Stock Count" subtitle="Head Office starts the count, the shop scans the shelf, Head Office approves the difference.">
       <ErrorBar msg={err} onClose={() => setErr("")} />
-      {msg && <div className="mb-3 flex items-center gap-2 rounded-2xl border-2 border-[#15803d] bg-success-soft px-4 py-3 text-[15px] font-bold text-[#15803d]"><CheckCircle2 size={20} /> {msg}</div>}
-      {count === undefined ? <p className="py-10 text-center font-bold text-muted">Loading…</p> : count === null ? (
+      {msg && <div className="mb-3 flex items-center gap-2 rounded-xl2 border border-success/50 bg-success-soft px-4 py-3 text-[15px] font-bold text-[#15803d]"><CheckCircle2 size={20} /> {msg}</div>}
+      {count === undefined ? <p className="py-10 text-center font-medium text-muted dark:text-[#a89f93]">Loading…</p> : count === null ? (
         <Card className="mx-auto max-w-xl py-10 text-center">
           <ClipboardList size={56} className="mx-auto text-hint" />
-          <p className="mt-2 text-[18px] font-extrabold text-ink dark:text-white">No count is open for {shop?.name}</p>
+          <p className="mt-2 text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">No count is open for {shop?.name}</p>
           {office ? (
             <>
-              <p className="mt-1 text-[13px] font-semibold text-muted">Starting a count lets the shop scan its shelves. The shop can keep selling.</p>
-              <Big className="mx-auto mt-4" Icon={Play} tone="bg-[#a16207] text-white" busy={busy}
+              <p className="mt-1 text-[13px] text-muted dark:text-[#a89f93]">Starting a count lets the shop scan its shelves. The shop can keep selling.</p>
+              <Big className="mx-auto mt-4" Icon={Play} tone="primary" busy={busy}
                 onClick={() => run(() => pos("pos_count_open", { p_branch: shop?.branch_id, p_note: new Date().toLocaleDateString("en-PK", { month: "long", year: "numeric" }) }), "Count started. The shop can begin scanning.")}>Start this month&apos;s count</Big>
             </>
-          ) : <p className="mt-1 text-[14px] font-semibold text-muted">Head Office starts the count. Head Office ginti shuru karega.</p>}
+          ) : <p className="mt-1 text-[14px] text-muted dark:text-[#a89f93]">Head Office starts the count. Head Office ginti shuru karega.</p>}
         </Card>
       ) : (
         <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
@@ -101,31 +101,31 @@ export default function CountPage() {
                     <Search size={22} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
                     <input ref={box} value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" autoFocus placeholder={loading ? "Loading products…" : "Scan every piece"} className={`${inputCls} h-16 pl-12 text-[20px]`} />
                   </div>
-                  <button type="button" onClick={() => setCam(true)} aria-label="Scan with camera" className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-ink text-white lg:hidden"><Camera size={28} /></button>
+                  <button type="button" onClick={() => setCam(true)} aria-label="Scan with camera" className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl2 bg-ink text-white lg:hidden"><Camera size={28} /></button>
                 </form>
                 <div className="mt-3 grid grid-cols-2 gap-3">
-                  <div className="rounded-3xl bg-[#a16207] p-4 text-center text-white"><div className="text-[12px] font-extrabold opacity-90">PIECES SCANNED</div><div className="text-[44px] font-extrabold leading-none tabular-nums">{count.pieces}</div></div>
-                  <div className="rounded-3xl bg-surface p-4 text-center shadow-soft dark:bg-[#201c17]"><div className="text-[12px] font-extrabold text-muted">LAST SCAN</div>
-                    <div className="truncate text-[15px] font-extrabold text-ink dark:text-white">{last?.name ?? "—"}</div><div className="text-[22px] font-extrabold tabular-nums text-ink dark:text-white">{last ? "× " + last.counted : ""}</div></div>
+                  <div className="rounded-card border border-line bg-amber-soft p-4 text-center dark:border-white/[0.06] dark:bg-[#201c17]"><div className="text-[11px] font-bold uppercase tracking-wide text-muted">Pieces scanned</div><div className="text-[40px] font-extrabold leading-none tabular-nums text-ink dark:text-[#f4f1ea]">{count.pieces}</div></div>
+                  <div className="rounded-card border border-line bg-surface p-4 text-center dark:border-white/[0.06] dark:bg-[#201c17]"><div className="text-[11px] font-bold uppercase tracking-wide text-muted">Last scan</div>
+                    <div className="truncate text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">{last?.name ?? "—"}</div><div className="text-[22px] font-extrabold tabular-nums text-ink dark:text-white">{last ? "× " + last.counted : ""}</div></div>
                 </div>
               </>
             ) : (
-              <Card className="text-center"><Send size={40} className="mx-auto text-[#a16207]" /><p className="mt-1 text-[18px] font-extrabold text-ink dark:text-white">{count.count_no} sent to Head Office</p><p className="text-[13px] font-semibold text-muted">{count.pieces} pieces counted · by {count.submitted_name}. Waiting for approval.</p></Card>
+              <Card className="text-center"><Send size={40} className="mx-auto text-muted" /><p className="mt-1 text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">{count.count_no} sent to Head Office</p><p className="text-[13px] text-muted dark:text-[#a89f93]">{count.pieces} pieces counted · by {count.submitted_name}. Waiting for approval.</p></Card>
             )}
             <Card className="mt-3">
-              <h2 className="text-[15px] font-extrabold text-ink dark:text-white">{count.count_no} · {count.lines.length} different items</h2>
-              <p className="text-[12px] font-semibold text-muted">Scanned one too many? Tap the item and type the right number.</p>
+              <h2 className="text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">{count.count_no} · {count.lines.length} different items</h2>
+              <p className="text-[12px] text-muted dark:text-[#a89f93]">Scanned one too many? Tap the item and type the right number.</p>
               <div className="mt-1 max-h-[50dvh] divide-y divide-line overflow-y-auto dark:divide-white/10">
                 {count.lines.map((l) => (
                   <button key={l.product_id} disabled={count.status !== "open"} onClick={() => { setFix(l); setFixQty(String(l.counted)); }} className="flex w-full items-center justify-between gap-3 py-2.5 text-left">
-                    <span className="min-w-0"><span className="block truncate text-[15px] font-bold text-ink dark:text-white">{l.name}</span><span className="block text-[12px] font-semibold text-muted">{l.barcode}</span></span>
+                    <span className="min-w-0"><span className="block truncate text-[15px] font-semibold text-ink dark:text-[#e7e2d8]">{l.name}</span><span className="block text-[12px] text-muted dark:text-[#a89f93]">{l.barcode}</span></span>
                     <span className="text-[20px] font-extrabold tabular-nums text-ink dark:text-white">{l.counted}</span>
                   </button>
                 ))}
               </div>
             </Card>
             {count.status === "open" && (
-              <Big className="mt-4 w-full !min-h-[64px] !text-[19px]" Icon={Send} tone="bg-[#15803d] text-white" busy={busy} disabled={!count.lines.length}
+              <Big className="mt-4 w-full !min-h-[54px] !text-[15px]" Icon={Send} tone="go" busy={busy} disabled={!count.lines.length}
                 onClick={() => run(() => pos("pos_count_submit", { p_count: count.id }), "Count sent to Head Office.")}>FINISHED — SEND TO HEAD OFFICE</Big>
             )}
           </div>
@@ -133,11 +133,11 @@ export default function CountPage() {
           {/* Head Office only: what is short and what is extra, in pieces and rupees. */}
           {review && (
             <Card className="self-start">
-              <h2 className="flex items-center gap-2 text-[16px] font-extrabold text-ink dark:text-white"><ShieldCheck size={18} /> Head Office review</h2>
+              <h2 className="flex items-center gap-2 text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]"><ShieldCheck size={18} /> Head Office review</h2>
               {count.status === "open" && <p className="mt-1 rounded-xl bg-amber-soft p-2 text-[12px] font-bold text-[#92400e]">The shop is still counting. Items it has not scanned yet show as short.</p>}
               <div className="mt-3 grid grid-cols-2 gap-2">
-                <div className="rounded-2xl bg-danger-soft p-3"><div className="text-[12px] font-extrabold text-[#8a2d22]">SHORT</div><div className="text-[20px] font-extrabold tabular-nums text-[#8a2d22]">{shortP} pcs</div><div className="text-[13px] font-bold tabular-nums text-[#8a2d22]">{rs(shortV)}</div></div>
-                <div className="rounded-2xl bg-success-soft p-3"><div className="text-[12px] font-extrabold text-[#15803d]">EXTRA</div><div className="text-[20px] font-extrabold tabular-nums text-[#15803d]">{extraP} pcs</div><div className="text-[13px] font-bold text-[#15803d]">found, not in system</div></div>
+                <div className="rounded-xl2 bg-danger-soft p-3"><div className="text-[12px] font-extrabold text-[#8a2d22]">SHORT</div><div className="text-[20px] font-extrabold tabular-nums text-[#8a2d22]">{shortP} pcs</div><div className="text-[13px] font-bold tabular-nums text-[#8a2d22]">{rs(shortV)}</div></div>
+                <div className="rounded-xl2 bg-success-soft p-3"><div className="text-[12px] font-extrabold text-[#15803d]">EXTRA</div><div className="text-[20px] font-extrabold tabular-nums text-[#15803d]">{extraP} pcs</div><div className="text-[13px] font-bold text-[#15803d]">found, not in system</div></div>
               </div>
               <div className="mt-3 max-h-[46dvh] overflow-y-auto">
                 <table className="w-full text-left text-[13px]">
@@ -146,7 +146,7 @@ export default function CountPage() {
                     {review.lines.length === 0 && <tr><td colSpan={4} className="py-5 text-center font-bold text-[#15803d]">Everything matches</td></tr>}
                     {review.lines.map((l) => (
                       <tr key={l.barcode} className="border-t border-line text-ink dark:border-white/10 dark:text-white">
-                        <td className="py-1.5 font-bold"><span className="block max-w-[170px] truncate">{l.name}</span><span className="text-[11px] font-semibold text-muted">{l.barcode}</span></td>
+                        <td className="py-1.5 font-bold"><span className="block max-w-[170px] truncate">{l.name}</span><span className="text-[11px] text-muted dark:text-[#a89f93]">{l.barcode}</span></td>
                         <td className="text-right tabular-nums">{l.expected}</td><td className="text-right tabular-nums">{l.counted}</td>
                         <td className={`text-right font-extrabold tabular-nums ${l.variance < 0 ? "text-danger" : "text-[#15803d]"}`}>{l.variance > 0 ? "+" : ""}{l.variance}</td>
                       </tr>
@@ -156,22 +156,22 @@ export default function CountPage() {
               </div>
               {can(["pos.manage"]) ? (
                 <>
-                  <Big className="mt-4 w-full" Icon={ShieldCheck} tone="bg-[#15803d] text-white" busy={busy} disabled={count.status !== "submitted"}
+                  <Big className="mt-4 w-full" Icon={ShieldCheck} tone="go" busy={busy} disabled={count.status !== "submitted"}
                     onClick={() => run(() => pos("pos_count_approve", { p_count: count.id }), `${count.count_no} approved. Stock corrected: ${shortP} short (${rs(shortV)}), ${extraP} extra.`)}>
                     {count.status === "submitted" ? "Approve & correct the stock" : "Waiting for the shop to finish"}
                   </Big>
-                  <Big className="mt-2 w-full" Icon={XCircle} tone="bg-panel text-ink" busy={busy} onClick={() => run(() => pos("pos_count_cancel", { p_count: count.id }), "Count cancelled. Stock was not changed.")}>Cancel this count</Big>
+                  <Big className="mt-2 w-full" Icon={XCircle} tone="soft" busy={busy} onClick={() => run(() => pos("pos_count_cancel", { p_count: count.id }), "Count cancelled. Stock was not changed.")}>Cancel this count</Big>
                 </>
-              ) : <p className="mt-3 text-[12px] font-semibold text-muted">Only Head Office can approve a count.</p>}
+              ) : <p className="mt-3 text-[12px] text-muted dark:text-[#a89f93]">Only Head Office can approve a count.</p>}
             </Card>
           )}
         </div>
       )}
 
       <Sheet open={!!fix} onClose={() => setFix(null)} title="Correct the count">
-        <p className="text-[16px] font-extrabold text-ink dark:text-white">{fix?.name}</p>
+        <p className="text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">{fix?.name}</p>
         <div className="mt-3"><Field label="How many are really there?"><input value={fixQty} onChange={(e) => setFixQty(e.target.value)} inputMode="numeric" autoFocus className={`${inputCls} h-16 text-center text-[28px]`} /></Field></div>
-        <Big className="mt-4 w-full" tone="bg-[#a16207] text-white" busy={busy}
+        <Big className="mt-4 w-full" tone="primary" busy={busy}
           onClick={() => { const f = fix; setFix(null); if (f && count) run(() => pos("pos_count_scan", { p_count: count.id, p_product: f.product_id, p_qty: n0(fixQty), p_set: true })); }}>Save</Big>
       </Sheet>
       {cam && <CameraScanner onClose={() => setCam(false)} onCode={scan} />}

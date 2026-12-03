@@ -72,14 +72,14 @@ export default function ProductsPage() {
   }
 
   return (
-    <PosPage title="Products" Icon={Tags} tone="bg-[#be185d]">
+    <PosPage title="Products" subtitle="The product list, barcodes, labels and the product file upload.">
       <ErrorBar msg={err || catErr} onClose={() => setErr("")} />
-      {msg && <div className="mb-3 rounded-2xl border-2 border-[#15803d] bg-success-soft px-4 py-3 text-[15px] font-bold text-[#15803d]" onClick={() => setMsg("")}>{msg}</div>}
+      {msg && <div className="mb-3 rounded-xl2 border border-success/50 bg-success-soft px-4 py-3 text-[15px] font-bold text-[#15803d]" onClick={() => setMsg("")}>{msg}</div>}
       <PrintLabels labels={labels} />
       <div className="flex flex-wrap gap-2">
-        <Big Icon={Plus} tone="bg-[#be185d] text-white" onClick={() => open(null)}>New product</Big>
-        <Big Icon={Printer} tone="bg-ink text-white" disabled={!labels.length} onClick={() => window.print()}>Print labels ({labels.reduce((t, l) => t + l.copies, 0)})</Big>
-        <Big Icon={Upload} tone="bg-panel text-ink" onClick={() => setImporting(true)}>Product file</Big>
+        <Big Icon={Plus} tone="primary" onClick={() => open(null)}>New product</Big>
+        <Big Icon={Printer} tone="primary" disabled={!labels.length} onClick={() => window.print()}>Print labels ({labels.reduce((t, l) => t + l.copies, 0)})</Big>
+        <Big Icon={Upload} tone="soft" onClick={() => setImporting(true)}>Product file</Big>
       </div>
       <div className="relative mt-3">
         <Search size={22} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
@@ -90,15 +90,15 @@ export default function ProductsPage() {
           <button key={k} onClick={() => setOnly(k)} className={`h-11 rounded-full border-2 px-4 text-[13px] font-bold ${only === k ? "border-ink bg-ink text-white dark:border-white dark:bg-white dark:text-ink" : "border-line text-ink dark:border-white/15 dark:text-white"}`}>{l}</button>
         ))}
       </div>
-      <p className="mt-3 text-[12px] font-semibold text-muted">{loading ? "Loading…" : `${CATALOG_NAME[shop?.catalog ?? "TS"]} list · showing ${shown.length} · tick the box to print a label`}</p>
+      <p className="mt-3 text-[12px] text-muted dark:text-[#a89f93]">{loading ? "Loading…" : `${CATALOG_NAME[shop?.catalog ?? "TS"]} list · showing ${shown.length} · tick the box to print a label`}</p>
       <div className="mt-1 space-y-1.5">
         {shown.map((it) => (
-          <div key={it.id} className="flex items-center gap-2 rounded-2xl border border-line bg-surface p-2.5 dark:border-white/10 dark:bg-[#201c17]">
+          <div key={it.id} className="flex items-center gap-2 rounded-xl2 border border-line bg-surface p-2.5 dark:border-white/[0.06] dark:bg-[#201c17]">
             <input type="number" min={0} inputMode="numeric" aria-label="Labels to print" value={picked[it.id] ?? ""} placeholder="0"
               onChange={(e) => setPicked({ ...picked, [it.id]: Math.max(0, Math.floor(n0(e.target.value))) })}
-              className="h-11 w-14 shrink-0 rounded-xl border-2 border-line bg-transparent text-center text-[15px] font-bold text-ink dark:border-white/15 dark:text-white" />
+              className="h-11 w-14 shrink-0 rounded-xl border border-line bg-transparent text-center text-[15px] font-bold text-ink dark:border-white/15 dark:text-white" />
             <button onClick={() => open(it)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-              <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-bold text-ink dark:text-white">{it.n}</span><span className="block truncate text-[12px] font-semibold text-muted">{it.b} · {[it.d, it.s, it.c].filter(Boolean).join(" · ") || "—"}</span></span>
+              <span className="min-w-0 flex-1"><span className="block truncate text-[15px] font-semibold text-ink dark:text-[#e7e2d8]">{it.n}</span><span className="block truncate text-[12px] text-muted dark:text-[#a89f93]">{it.b} · {[it.d, it.s, it.c].filter(Boolean).join(" · ") || "—"}</span></span>
               <span className="text-right"><span className="block text-[15px] font-extrabold tabular-nums text-ink dark:text-white">{rs(it.p)}</span><span className={`block text-[12px] font-bold tabular-nums ${it.q > 0 ? "text-[#15803d]" : it.q < 0 ? "text-danger" : "text-hint"}`}>stock {it.q}</span></span>
             </button>
           </div>
@@ -124,7 +124,7 @@ export default function ProductsPage() {
           </div>
         </div>
         {edit?.id && (
-          <div className="mt-4 rounded-2xl bg-amber-soft p-3">
+          <div className="mt-4 rounded-xl2 bg-amber-soft p-3">
             <div className="text-[14px] font-extrabold text-ink">Stock in this shop: {edit.stock}</div>
             <div className="mt-2 grid gap-3 sm:grid-cols-2">
               <Field label="Correct it to (only if the count is wrong)"><input value={newQty} onChange={(e) => setNewQty(e.target.value)} inputMode="numeric" placeholder={String(edit.stock ?? 0)} className={inputCls} /></Field>
@@ -132,7 +132,7 @@ export default function ProductsPage() {
             </div>
           </div>
         )}
-        <Big className="mt-5 w-full" tone="bg-[#be185d] text-white" busy={busy} onClick={save}
+        <Big className="mt-5 w-full" tone="primary" busy={busy} onClick={save}
           disabled={!form.name.trim() || n0(form.retail_price) <= 0 || (newQty !== "" && n0(newQty) !== edit?.stock && !why.trim())}>Save</Big>
       </Sheet>
 
@@ -227,29 +227,29 @@ function ImportSheet({ catalog, branch, shopName, onClose, onDone }: { catalog: 
       <ErrorBar msg={err} />
       <input ref={file} type="file" accept=".xlsx,.xls,.csv" hidden onChange={(e) => e.target.files?.[0] && read(e.target.files[0])} />
       {!grid.length ? (
-        <button onClick={() => file.current?.click()} className="flex w-full flex-col items-center gap-2 rounded-3xl border-2 border-dashed border-line p-10 text-ink dark:border-white/20 dark:text-white">
+        <button onClick={() => file.current?.click()} className="flex w-full flex-col items-center gap-2 rounded-card border border-dashed border-line p-10 text-ink dark:border-white/20 dark:text-white">
           <FileSpreadsheet size={48} /><span className="text-[17px] font-extrabold">Choose the Excel or CSV file</span>
-          <span className="text-[13px] font-semibold text-muted">It must have a barcode column and a name column. Nothing is saved until you press Load.</span>
+          <span className="text-[13px] text-muted dark:text-[#a89f93]">It must have a barcode column and a name column. Nothing is saved until you press Load.</span>
         </button>
       ) : (
         <>
-          <p className="text-[14px] font-bold text-ink dark:text-white">Check the columns. Change any that are wrong.</p>
+          <p className="text-[14px] font-semibold text-ink dark:text-[#e7e2d8]">Check the columns. Change any that are wrong.</p>
           <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {WANT.map((w) => (
               <Field key={w.k} label={w.label + (w.need ? " *" : "")}>
                 <select value={map[w.k] ?? -1} onChange={(e) => { const v = Number(e.target.value); const m = { ...map }; if (v < 0) delete m[w.k]; else m[w.k] = v; setMap(m); }}
-                  className="h-12 w-full rounded-xl border-2 border-line bg-surface px-2 text-[14px] font-bold text-ink dark:border-white/15 dark:bg-[#201c17] dark:text-white">
+                  className="h-12 w-full rounded-xl border border-line bg-surface px-2 text-[14px] font-bold text-ink dark:border-white/15 dark:bg-[#201c17] dark:text-white">
                   <option value={-1}>— not in file —</option>
                   {cols.map((c) => <option key={c.i} value={c.i}>{c.label}</option>)}
                 </select>
               </Field>
             ))}
           </div>
-          <label className="mt-3 flex items-start gap-3 rounded-2xl bg-amber-soft p-3 text-[14px] font-bold text-ink">
+          <label className="mt-3 flex items-start gap-3 rounded-xl2 bg-amber-soft p-3 text-[14px] font-bold text-ink">
             <input type="checkbox" checked={setStock} disabled={map.qty === undefined} onChange={(e) => setSetStock(e.target.checked)} className="mt-0.5 h-6 w-6" />
-            <span>Also set the stock of <u>{shopName}</u> to the quantity in this file.<span className="block text-[12px] font-semibold text-muted">This replaces the shop&apos;s current count for every product in the file. Leave off to load names and prices only.</span></span>
+            <span>Also set the stock of <u>{shopName}</u> to the quantity in this file.<span className="block text-[12px] text-muted dark:text-[#a89f93]">This replaces the shop&apos;s current count for every product in the file. Leave off to load names and prices only.</span></span>
           </label>
-          <div className="mt-3 overflow-x-auto rounded-2xl border border-line dark:border-white/10">
+          <div className="mt-3 overflow-x-auto rounded-xl2 border border-line dark:border-white/[0.06]">
             <table className="w-full min-w-[560px] text-left text-[13px]">
               <thead><tr className="bg-panel text-ink dark:bg-white/10 dark:text-white">{["Barcode", "Name", "Dept", "Size", "Colour", "Cost", "Price", ...(setStock ? ["Stock"] : [])].map((h) => <th key={h} className="px-2 py-2 font-extrabold">{h}</th>)}</tr></thead>
               <tbody>{rows.slice(0, 6).map((r, i) => (
@@ -257,8 +257,8 @@ function ImportSheet({ catalog, branch, shopName, onClose, onDone }: { catalog: 
               ))}</tbody>
             </table>
           </div>
-          <p className="mt-2 text-[13px] font-bold text-muted">{rows.length.toLocaleString()} products read from {body.length.toLocaleString()} rows{dupes > 0 ? ` · ${dupes} repeated barcodes (the last one wins)` : ""}{rows.some((r) => !r.retail_price) ? ` · ${rows.filter((r) => !r.retail_price).length} have no price (existing price is kept)` : ""}</p>
-          <Big className="mt-4 w-full" Icon={Upload} tone="bg-[#be185d] text-white" busy={busy} disabled={!rows.length || map.barcode === undefined || map.name === undefined} onClick={go}>
+          <p className="mt-2 text-[13px] font-medium text-muted dark:text-[#a89f93]">{rows.length.toLocaleString()} products read from {body.length.toLocaleString()} rows{dupes > 0 ? ` · ${dupes} repeated barcodes (the last one wins)` : ""}{rows.some((r) => !r.retail_price) ? ` · ${rows.filter((r) => !r.retail_price).length} have no price (existing price is kept)` : ""}</p>
+          <Big className="mt-4 w-full" Icon={Upload} tone="primary" busy={busy} disabled={!rows.length || map.barcode === undefined || map.name === undefined} onClick={go}>
             {busy ? `Loading ${progress}` : `Load ${rows.length.toLocaleString()} products`}
           </Big>
         </>

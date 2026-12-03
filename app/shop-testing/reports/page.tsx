@@ -53,19 +53,19 @@ export default function ReportsPage() {
     <div className="mt-2 overflow-x-auto">
       <table className="w-full text-left text-[14px]">
         <thead><tr className="text-muted">{head.map((h, i) => <th key={h} className={`py-1.5 font-extrabold ${i ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
-        <tbody>{rows.length === 0 ? <tr><td colSpan={head.length} className="py-5 text-center font-semibold text-muted">Nothing in this period</td></tr>
+        <tbody>{rows.length === 0 ? <tr><td colSpan={head.length} className="py-5 text-center text-muted dark:text-[#a89f93]">Nothing in this period</td></tr>
           : rows.map((r, i) => <tr key={i} className="border-t border-line text-ink dark:border-white/10 dark:text-white">{r.map((c, j) => <td key={j} className={`py-2 font-bold ${j ? "text-right tabular-nums" : ""}`}>{c}</td>)}</tr>)}</tbody>
       </table>
     </div>
   );
 
   return (
-    <PosPage title="Reports" Icon={BarChart3} tone="bg-[#334155]">
+    <PosPage title="Reports" subtitle="Sales, profit, payments, best sellers, closings and stock value for this shop.">
       <ErrorBar msg={err} onClose={() => setErr("")} />
       <div className="flex flex-wrap gap-2">
         {RANGES.map((r) => <button key={r.k} onClick={() => setRange(r.k)} className={`h-12 rounded-full border-2 px-5 text-[14px] font-extrabold ${range === r.k ? "border-ink bg-ink text-white dark:border-white dark:bg-white dark:text-ink" : "border-line text-ink dark:border-white/15 dark:text-white"}`}>{r.label}</button>)}
       </div>
-      {!rep ? <p className="py-10 text-center font-bold text-muted">Loading…</p> : (
+      {!rep ? <p className="py-10 text-center font-medium text-muted dark:text-[#a89f93]">Loading…</p> : (
         <>
           <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
             {tiles.map(({ l, v, s, I, c }) => (
@@ -73,24 +73,24 @@ export default function ReportsPage() {
             ))}
           </div>
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
-            <Card><h2 className="text-[16px] font-extrabold text-ink dark:text-white">Day by day</h2>
+            <Card><h2 className="text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">Day by day</h2>
               <Table head={["Date", "Bills", "Net", "Cash", "Card", "JazzCash"]} rows={rep.days.map((d) => [d.date, d.bills, rs(d.net), rs(d.cash), rs(d.card), rs(d.jazzcash)])} /></Card>
-            <Card><h2 className="text-[16px] font-extrabold text-ink dark:text-white">Closings</h2>
+            <Card><h2 className="text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">Closings</h2>
               <Table head={["Date", "Should be", "Counted", "Difference", "By"]} rows={rep.closings.map((c) => [c.close_date, rs(c.expected_cash), rs(c.counted_cash), (c.difference > 0 ? "+" : "") + rs(c.difference) + (c.note ? " · " + c.note : ""), c.closed_name ?? ""])} /></Card>
-            <Card><h2 className="text-[16px] font-extrabold text-ink dark:text-white">By department</h2>
+            <Card><h2 className="text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">By department</h2>
               <Table head={["Department", "Pieces", "Net"]} rows={rep.departments.map((d) => [d.name, n0(d.qty), rs(d.net)])} /></Card>
-            <Card><h2 className="text-[16px] font-extrabold text-ink dark:text-white">Best sellers</h2>
+            <Card><h2 className="text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">Best sellers</h2>
               <Table head={["Item", "Pieces", "Net"]} rows={rep.top.map((d) => [`${d.name} (${d.barcode})`, n0(d.qty), rs(d.net)])} /></Card>
           </div>
           <Card className="mt-4">
-            <h2 className="flex items-center gap-2 text-[16px] font-extrabold text-ink dark:text-white"><Boxes size={18} /> Stock in this shop now</h2>
+            <h2 className="flex items-center gap-2 text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]"><Boxes size={18} /> Stock in this shop now</h2>
             <div className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <div><div className="text-[12px] font-bold text-muted">Pieces</div><div className="text-[20px] font-extrabold tabular-nums text-ink dark:text-white">{n0(rep.stock.pieces).toLocaleString("en-PK")}</div></div>
-              <div><div className="text-[12px] font-bold text-muted">Value at cost</div><div className="text-[20px] font-extrabold tabular-nums text-ink dark:text-white">{rs(rep.stock.cost_value)}</div></div>
-              <div><div className="text-[12px] font-bold text-muted">Value at sale price</div><div className="text-[20px] font-extrabold tabular-nums text-ink dark:text-white">{rs(rep.stock.sale_value)}</div></div>
-              <div><div className="text-[12px] font-bold text-muted">Products in minus</div><div className={`text-[20px] font-extrabold tabular-nums ${rep.stock.negative ? "text-danger" : "text-ink dark:text-white"}`}>{rep.stock.negative}</div></div>
+              <div><div className="text-[12px] font-medium text-muted dark:text-[#a89f93]">Pieces</div><div className="text-[20px] font-extrabold tabular-nums text-ink dark:text-white">{n0(rep.stock.pieces).toLocaleString("en-PK")}</div></div>
+              <div><div className="text-[12px] font-medium text-muted dark:text-[#a89f93]">Value at cost</div><div className="text-[20px] font-extrabold tabular-nums text-ink dark:text-white">{rs(rep.stock.cost_value)}</div></div>
+              <div><div className="text-[12px] font-medium text-muted dark:text-[#a89f93]">Value at sale price</div><div className="text-[20px] font-extrabold tabular-nums text-ink dark:text-white">{rs(rep.stock.sale_value)}</div></div>
+              <div><div className="text-[12px] font-medium text-muted dark:text-[#a89f93]">Products in minus</div><div className={`text-[20px] font-extrabold tabular-nums ${rep.stock.negative ? "text-danger" : "text-ink dark:text-white"}`}>{rep.stock.negative}</div></div>
             </div>
-            <p className="mt-2 text-[12px] font-semibold text-muted">A product in minus was sold without being received first. Open Products → Minus stock to see which, then receive it in Stock In or correct the count.</p>
+            <p className="mt-2 text-[12px] text-muted dark:text-[#a89f93]">A product in minus was sold without being received first. Open Products → Minus stock to see which, then receive it in Stock In or correct the count.</p>
           </Card>
         </>
       )}

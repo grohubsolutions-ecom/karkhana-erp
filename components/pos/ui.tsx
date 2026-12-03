@@ -1,110 +1,128 @@
 "use client";
 /* SHOP TESTING — the pieces every till screen is built from.
  *
- * THE RULE FOR THIS SECTION: somebody who cannot read should still get through
- * a sale. So every action is a big coloured button with a picture, the colours
- * always mean the same thing (green = money in / go, red = stop / remove,
- * amber = careful), and words are few and short.
+ * These are thin: the page padding, header, sheet and card are the same ones
+ * Shops Sales uses (components/retail/kit.tsx), so a till screen is laid out
+ * and themed exactly like every other department screen — title on the left,
+ * actions on the right, glass cards underneath.
+ *
+ * What is added here is only what a counter needs on top of that: one big
+ * button, fixed-choice chips (staff misspell anything they have to type), the
+ * camera scanner, and the printed bill and labels.
  */
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { ArrowLeft, Camera, Loader2, MessageCircle, Printer, Store, X, type LucideIcon } from "lucide-react";
-import { rs, useShop, useShops, waLink, type Receipt } from "@/lib/pos";
+import { Camera, Loader2, MessageCircle, Printer, X, type LucideIcon } from "lucide-react";
+import { Shell, PageHeader, Sheet as KitSheet } from "@/components/retail/kit";
+import { rs, waLink, type Receipt } from "@/lib/pos";
 
-export function PosPage({ title, Icon, tone = "bg-ink", back = "/shop-testing", right, children }: {
-  title: string; Icon?: LucideIcon; tone?: string; back?: string | null; right?: React.ReactNode; children: React.ReactNode;
+/** A till screen: the department's page padding and header. `Icon` and `tone`
+ *  are accepted for older callers and ignored — the frame names the screen. */
+export function PosPage({ title, subtitle, right, children }: {
+  title: string; subtitle?: string; Icon?: LucideIcon; tone?: string; back?: string | null; right?: React.ReactNode; children: React.ReactNode;
 }) {
-  const shop = useShop();
-  const { shops } = useShops();
   return (
-    <div className="min-h-[100dvh] bg-canvas pb-10 dark:bg-[#17140f]">
-      <header className={`sticky top-0 z-30 flex items-center gap-3 px-3 py-3 text-white shadow-soft sm:px-5 ${tone}`}>
-        {back && (
-          <Link href={back} aria-label="Back" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/20 active:bg-white/30">
-            <ArrowLeft size={24} />
-          </Link>
-        )}
-        {Icon && <Icon size={26} className="shrink-0" />}
-        <h1 className="min-w-0 flex-1 truncate text-[20px] font-extrabold tracking-tight">{title}</h1>
-        {right}
-        {shop && (shops.length > 1 ? (
-          <Link href="/shop-testing?shop=1" className="flex max-w-[45%] items-center gap-1.5 rounded-full bg-white/20 px-3 py-2 text-[12px] font-bold">
-            <Store size={14} className="shrink-0" /> <span className="truncate">{shop.name}</span>
-          </Link>
-        ) : (
-          <span className="flex max-w-[45%] items-center gap-1.5 rounded-full bg-white/20 px-3 py-2 text-[12px] font-bold">
-            <Store size={14} className="shrink-0" /> <span className="truncate">{shop.name}</span>
-          </span>
-        ))}
-      </header>
-      <div className="mx-auto w-full max-w-6xl px-3 pt-4 sm:px-5">{children}</div>
-    </div>
+    <Shell>
+      <PageHeader title={title} subtitle={subtitle}>{right}</PageHeader>
+      <div className="mt-5">{children}</div>
+    </Shell>
   );
 }
 
-export function Big({ children, onClick, tone = "bg-ink text-white", Icon, disabled, busy, className = "", type = "button" }: {
-  children: React.ReactNode; onClick?: () => void; tone?: string; Icon?: LucideIcon; disabled?: boolean; busy?: boolean; className?: string; type?: "button" | "submit";
+/* ONE BUTTON, FOUR MEANINGS — and the meaning never changes between screens.
+     primary  the dark glass pill every department uses for its main action
+     go       green: money in, confirm, finished
+     warn     the careful one: a return, a difference
+     soft     secondary — outlined, sits back */
+export type Tone = "primary" | "go" | "warn" | "soft";
+const TONES: Record<Tone, string> = {
+  primary: "bg-ink text-white hover:opacity-90 dark:bg-white dark:text-[#141414]",
+  go: "bg-emerald-600 text-white hover:bg-emerald-700",
+  warn: "bg-danger text-white hover:opacity-90",
+  soft: "border border-line bg-surface text-ink hover:bg-panel dark:border-white/10 dark:bg-white/[0.06] dark:text-white dark:hover:bg-white/[0.12]",
+};
+export function Big({ children, onClick, tone = "primary", Icon, disabled, busy, className = "", type = "button" }: {
+  children: React.ReactNode; onClick?: () => void; tone?: Tone; Icon?: LucideIcon; disabled?: boolean; busy?: boolean; className?: string; type?: "button" | "submit";
 }) {
   return (
     <button type={type} onClick={onClick} disabled={disabled || busy}
-      className={`flex min-h-[56px] items-center justify-center gap-2 rounded-2xl px-5 text-[17px] font-extrabold shadow-soft transition active:scale-[0.98] disabled:opacity-40 ${tone} ${className}`}>
-      {busy ? <Loader2 size={22} className="animate-spin" /> : Icon ? <Icon size={22} /> : null}
+      className={`flex min-h-[48px] items-center justify-center gap-2 rounded-full px-5 text-[14px] font-bold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${TONES[tone]} ${className}`}>
+      {busy ? <Loader2 size={17} className="animate-spin" /> : Icon ? <Icon size={17} /> : null}
       {children}
     </button>
   );
 }
 
+/** The department's glass card. */
 export function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <div className={`rounded-card border border-line bg-surface p-4 shadow-soft dark:border-white/10 dark:bg-[#201c17] ${className}`}>{children}</div>;
+  return <div className={`rounded-card border border-line bg-surface p-4 sm:p-5 dark:border-white/[0.06] dark:bg-[#201c17] ${className}`}>{children}</div>;
+}
+
+/** A choice you tap: a picture, a word, and a second word in Roman Urdu.
+ *  Soft tint when idle, a dark rim when chosen — the same language as the
+ *  department's menu, where the open item is the one that is filled in. */
+export function PickTile({ label, sub, Icon, on, dim, onClick, tint = "bg-panel", big }: {
+  label: string; sub?: string; Icon: LucideIcon; on?: boolean; dim?: boolean; onClick?: () => void; tint?: string; big?: boolean;
+}) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={on}
+      className={`flex w-full items-center gap-3 rounded-card border p-3 text-left transition active:scale-[0.98] dark:bg-[#201c17] ${big ? "min-h-[84px]" : "min-h-[64px]"} ${
+        on ? "border-ink bg-surface ring-1 ring-ink dark:border-white dark:ring-white" : `border-line ${tint} dark:border-white/[0.06]`} ${dim ? "opacity-55" : ""}`}>
+      <span className={`flex flex-none items-center justify-center rounded-full bg-ink text-white dark:bg-white dark:text-[#141414] ${big ? "h-11 w-11" : "h-9 w-9"}`}><Icon size={big ? 20 : 16} /></span>
+      <span className="min-w-0 leading-tight">
+        <span className={`block truncate font-bold text-ink dark:text-[#f4f1ea] ${big ? "text-[15px]" : "text-[13.5px]"}`}>{label}</span>
+        {sub && <span className="block truncate text-[11.5px] text-muted dark:text-[#a89f93]">{sub}</span>}
+      </span>
+    </button>
+  );
+}
+
+/** A soft coloured figure tile, the same shape as the department's stat cards. */
+export function Tile({ label, value, hint, tint = "bg-periwinkle-soft", Icon }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tint?: string; Icon?: LucideIcon }) {
+  return (
+    <div className={`rounded-card border border-line ${tint} p-4 dark:border-white/[0.06] dark:bg-[#201c17]`}>
+      {Icon && <span className="mb-3 flex h-9 w-9 items-center justify-center rounded-full bg-ink text-white dark:bg-white dark:text-[#141414]"><Icon size={16} /></span>}
+      <div className="text-[20px] font-extrabold tabular-nums text-ink dark:text-[#f4f1ea]">{value}</div>
+      <div className="text-[12px] font-medium text-muted dark:text-[#a89f93]">{label}</div>
+      {hint && <div className="mt-0.5 text-[11px] text-muted dark:text-[#8a8175]">{hint}</div>}
+    </div>
+  );
 }
 
 export function ErrorBar({ msg, onClose }: { msg: string; onClose?: () => void }) {
   if (!msg) return null;
   return (
-    <div role="alert" className="mb-3 flex items-start gap-3 rounded-2xl border-2 border-danger bg-danger-soft px-4 py-3 text-[15px] font-bold text-[#8a2d22]">
+    <div role="alert" className="mb-4 flex items-start gap-3 rounded-xl2 border border-danger/40 bg-danger-soft px-4 py-3 text-[13.5px] font-semibold text-[#8a2d22] dark:bg-danger/15 dark:text-[#f3b3aa]">
       <span className="flex-1">{msg}</span>
-      {onClose && <button onClick={onClose} aria-label="Close"><X size={20} /></button>}
+      {onClose && <button onClick={onClose} aria-label="Close" className="rt-tight flex-none"><X size={16} /></button>}
     </div>
   );
 }
 
-export function Sheet({ open, onClose, title, children, wide }: {
-  open: boolean; onClose: () => void; title: string; children: React.ReactNode; wide?: boolean;
-}) {
-  useEffect(() => {
-    if (!open) return;
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [open, onClose]);
-  if (!open) return null;
+export function OkBar({ msg, onClose }: { msg: string; onClose?: () => void }) {
+  if (!msg) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()}
-        className={`max-h-[94dvh] w-full overflow-y-auto rounded-t-3xl bg-surface p-5 shadow-card dark:bg-[#201c17] sm:rounded-3xl ${wide ? "sm:max-w-3xl" : "sm:max-w-md"}`}>
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="text-[20px] font-extrabold text-ink dark:text-white">{title}</h2>
-          <button onClick={onClose} aria-label="Close" className="flex h-11 w-11 items-center justify-center rounded-full bg-panel text-ink dark:bg-white/10 dark:text-white"><X size={22} /></button>
-        </div>
-        {children}
-      </div>
+    <div className="mb-4 flex items-start gap-3 rounded-xl2 border border-success/50 bg-success-soft px-4 py-3 text-[13.5px] font-semibold text-[#1f6b2c] dark:bg-success/15 dark:text-[#b7e3bd]" onClick={onClose}>
+      <span className="flex-1">{msg}</span>
     </div>
   );
 }
 
-export const inputCls = "h-14 w-full rounded-2xl border-2 border-line bg-surface px-4 text-[18px] font-bold text-ink outline-none focus:border-ink dark:border-white/15 dark:bg-white/[0.06] dark:text-white dark:focus:border-white";
+/** The department's sheet: slides up on a phone, a dialog on a computer. */
+export const Sheet = KitSheet;
+
+export const inputCls = "h-12 w-full rounded-xl2 border border-line bg-surface px-3.5 text-[15px] font-semibold text-ink outline-none transition placeholder:font-normal placeholder:text-hint focus:border-ink dark:border-white/10 dark:bg-white/[0.06] dark:text-white dark:focus:border-white/60";
 
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="block"><span className="mb-1 block text-[13px] font-bold text-muted dark:text-[#a89f93]">{label}</span>{children}</label>;
+  return <label className="block"><span className="mb-1.5 block text-[12px] font-semibold text-muted dark:text-[#a89f93]">{label}</span>{children}</label>;
 }
 
-/** Fixed choices as buttons — staff misspell anything they have to type. */
+/** Fixed choices as chips — the same pill track the department's tabs use. */
 export function Choices({ options, value, onChange }: { options: string[]; value: string; onChange: (v: string) => void }) {
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-1.5">
       {options.map((o) => (
         <button key={o} type="button" onClick={() => onChange(o)}
-          className={`min-h-[46px] rounded-full border-2 px-4 text-[14px] font-bold ${value === o ? "border-ink bg-ink text-white dark:border-white dark:bg-white dark:text-ink" : "border-line bg-surface text-ink dark:border-white/15 dark:bg-white/[0.06] dark:text-white"}`}>
+          className={`min-h-[40px] rounded-full px-4 text-[12.5px] font-semibold transition ${value === o ? "bg-ink text-white dark:bg-white dark:text-[#141414]" : "bg-panel text-muted hover:text-ink dark:bg-white/[0.06] dark:text-[#a89f93] dark:hover:text-white"}`}>
           {o}
         </button>
       ))}
@@ -151,11 +169,11 @@ export function CameraScanner({ onCode, onClose }: { onCode: (code: string) => v
     <div className="fixed inset-0 z-[60] flex flex-col bg-black">
       <div className="flex items-center justify-between p-3 text-white">
         <span className="flex items-center gap-2 text-[17px] font-extrabold"><Camera size={22} /> Scan barcode</span>
-        <button onClick={onClose} aria-label="Close" className="flex h-12 w-12 items-center justify-center rounded-full bg-white/20"><X size={24} /></button>
+        <button onClick={onClose} aria-label="Close" className="flex h-11 w-11 items-center justify-center rounded-full bg-white/20"><X size={22} /></button>
       </div>
       <div className="relative flex-1">
         <video ref={video} playsInline muted className="h-full w-full object-cover" />
-        <div className="pointer-events-none absolute inset-x-8 top-1/2 h-28 -translate-y-1/2 rounded-2xl border-4 border-white/90" />
+        <div className="pointer-events-none absolute inset-x-8 top-1/2 h-28 -translate-y-1/2 rounded-card border-2 border-white/90" />
       </div>
       {err && <div className="bg-danger p-4 text-center text-[15px] font-bold text-white">{err}</div>}
     </div>
@@ -212,27 +230,26 @@ export function BillDone({ r, onNext }: { r: Receipt; onNext: () => void }) {
   return (
     <div>
       <PrintBill r={r} />
-      <div className={`rounded-3xl p-5 text-center text-white ${ret ? "bg-[#c2410c]" : "bg-[#15803d]"}`}>
-        <div className="text-[14px] font-bold opacity-90">{ret ? "Return" : "Bill"} # {r.invoice_no}</div>
-        <div className="mt-1 text-[40px] font-extrabold leading-none tabular-nums">{rs(Math.abs(r.net))}</div>
-        <div className="mt-1 text-[14px] font-bold opacity-90">{ret ? "Give this money back" : "Saved"}</div>
+      <div className={`rounded-card border border-line p-5 text-center dark:border-white/[0.06] ${ret ? "bg-salmon-soft" : "bg-success-soft"} dark:bg-white/[0.05]`}>
+        <div className="text-[12px] font-semibold text-muted dark:text-[#a89f93]">{ret ? "Return" : "Bill"} # {r.invoice_no} · {ret ? "give this money back" : "saved"}</div>
+        <div className="mt-1 text-[36px] font-extrabold leading-none tabular-nums text-ink dark:text-[#f4f1ea]">{rs(Math.abs(r.net))}</div>
         {change > 0 && (
-          <div className="mt-3 rounded-2xl bg-white px-4 py-3 text-[#15803d]">
-            <div className="text-[13px] font-bold">Give back / Wapas dein</div>
-            <div className="text-[32px] font-extrabold leading-none tabular-nums">{rs(change)}</div>
+          <div className="mt-4 rounded-xl2 border border-line bg-surface px-4 py-3 dark:border-white/10 dark:bg-white/[0.06]">
+            <div className="text-[12px] font-semibold text-muted dark:text-[#a89f93]">Give back · Wapas dein</div>
+            <div className="text-[28px] font-extrabold leading-none tabular-nums text-ink dark:text-white">{rs(change)}</div>
           </div>
         )}
       </div>
-      <div className="mt-4 grid gap-3">
-        <Big Icon={Printer} tone="bg-ink text-white" onClick={() => window.print()}>Print bill</Big>
-        <div className="rounded-2xl border-2 border-[#25D366] p-3">
+      <div className="mt-4 grid gap-2.5">
+        <Big Icon={Printer} tone="primary" onClick={() => window.print()}>Print bill</Big>
+        <div className="rounded-card border border-line p-3 dark:border-white/[0.06]">
           <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="Customer mobile 03xx…" className={inputCls} />
           <a href={link ?? undefined} target="_blank" rel="noreferrer" aria-disabled={!link}
-            className={`mt-2 flex min-h-[56px] items-center justify-center gap-2 rounded-2xl bg-[#25D366] px-5 text-[17px] font-extrabold text-white ${link ? "" : "pointer-events-none opacity-40"}`}>
-            <MessageCircle size={22} /> Send bill on WhatsApp
+            className={`mt-2.5 flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-emerald-600 px-5 text-[14px] font-bold text-white transition hover:bg-emerald-700 ${link ? "" : "pointer-events-none opacity-40"}`}>
+            <MessageCircle size={17} /> Send bill on WhatsApp
           </a>
         </div>
-        <Big tone="bg-periwinkle-strong text-white" onClick={onNext}>Next customer</Big>
+        <Big tone="soft" onClick={onNext}>Next customer</Big>
       </div>
     </div>
   );

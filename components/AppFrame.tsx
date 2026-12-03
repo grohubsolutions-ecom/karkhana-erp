@@ -80,7 +80,7 @@ function FullScreenGate({ children }: { children: React.ReactNode }) {
   if (!ready) return null;                       // nothing until we know
   if (!can(requiredFor(pathname))) return <AccessRestricted />;
   /* The Hub and Shops Sales animate inside their own layouts. */
-  if (pathname.startsWith("/online") || pathname.startsWith("/retail")) return <>{children}</>;
+  if (pathname.startsWith("/online") || pathname.startsWith("/retail") || pathname.startsWith("/shop-testing")) return <>{children}</>;
   const flavour = pathname === "/" ? "dept-home" : pathname.startsWith("/administration") ? "dept-admin"
     : pathname === "/wage-desk" ? "dept-wage" : "dept-me";
   return <div key={pathname} className={`dept-in ${flavour}`}>{children}</div>;

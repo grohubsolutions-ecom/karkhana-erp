@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Truck, Camera, Trash2, Search, Printer, CheckCircle2, Store } from "lucide-react";
 import { PosPage, Big, Card, ErrorBar, Field, CameraScanner, PrintLabels, inputCls } from "@/components/pos/ui";
+import { Pill } from "@/components/retail/kit";
 import { beep, bumpStock, findByBarcode, n0, pos, rs, smartFind, useCatalog, useShop, useShops, type Item } from "@/lib/pos";
 
 type Line = { item: Item; qty: string };
@@ -69,32 +70,32 @@ export default function TransferPage() {
   }
 
   return (
-    <PosPage title="Send to shop" Icon={Truck} tone="bg-[#0369a1]">
+    <PosPage title="Send to Shop" subtitle="Stock leaves Head Office now and reaches the shop when the shop receives it.">
       <ErrorBar msg={err} onClose={() => setErr("")} />
       {saved && (
-        <Card className="mb-4 border-2 !border-[#15803d] text-center">
+        <Card className="mb-4 !border-success/60 text-center">
           <PrintLabels labels={saved.labels} />
           <CheckCircle2 size={48} className="mx-auto text-[#15803d]" />
-          <div className="mt-1 text-[20px] font-extrabold text-ink dark:text-white">{saved.transfer_no} · {saved.total_sent} pieces on the way to {saved.to}</div>
-          <p className="text-[13px] font-semibold text-muted">Write {saved.transfer_no} on the box. The shop receives against this number.</p>
+          <div className="mt-1 text-[17px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">{saved.transfer_no} · {saved.total_sent} pieces on the way to {saved.to}</div>
+          <p className="text-[13px] text-muted dark:text-[#a89f93]">Write {saved.transfer_no} on the box. The shop receives against this number.</p>
           <div className="mt-3 flex flex-wrap justify-center gap-2">
-            <Big Icon={Printer} tone="bg-ink text-white" onClick={() => window.print()}>Print {saved.total_sent} barcode labels</Big>
-            <Big tone="bg-panel text-ink" onClick={() => setSaved(null)}>Done</Big>
+            <Big Icon={Printer} tone="primary" onClick={() => window.print()}>Print {saved.total_sent} barcode labels</Big>
+            <Big tone="soft" onClick={() => setSaved(null)}>Done</Big>
           </div>
         </Card>
       )}
-      <p className="mb-2 text-[15px] font-extrabold text-ink dark:text-white">1. Which shop? <span className="font-semibold text-muted">Kis dukaan ko?</span></p>
+      <p className="mb-2 text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">1. Which shop? <span className="text-muted dark:text-[#a89f93]">Kis dukaan ko?</span></p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {targets.map((s) => (
           <button key={s.branch_id} onClick={() => setTo(s.branch_id)}
-            className={`flex min-h-[68px] items-center justify-center gap-2 rounded-2xl border-2 px-2 text-[14px] font-extrabold ${to === s.branch_id ? "border-[#0369a1] bg-[#0369a1] text-white" : "border-line bg-surface text-ink dark:border-white/15 dark:bg-[#201c17] dark:text-white"}`}>
+            className={`flex min-h-[68px] items-center justify-center gap-2 rounded-xl2 border px-2 text-[13.5px] font-bold ${to === s.branch_id ? "border-ink bg-ink text-white dark:border-white dark:bg-white dark:text-[#141414]" : "border-line bg-surface text-ink dark:border-white/15 dark:bg-[#201c17] dark:text-white"}`}>
             <Store size={18} className="shrink-0" /> {s.name.replace("Top Shop ", "")}
           </button>
         ))}
-        {targets.length === 0 && <p className="col-span-full text-[14px] font-bold text-muted">No other shop shares this product list.</p>}
+        {targets.length === 0 && <p className="col-span-full text-[14px] font-medium text-muted dark:text-[#a89f93]">No other shop shares this product list.</p>}
       </div>
 
-      <p className="mb-2 mt-5 text-[15px] font-extrabold text-ink dark:text-white">2. What is going? <span className="font-semibold text-muted">Kya bhej rahe hain?</span></p>
+      <p className="mb-2 mt-5 text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">2. What is going? <span className="text-muted dark:text-[#a89f93]">Kya bhej rahe hain?</span></p>
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div>
           <form onSubmit={submit} className="relative flex gap-2">
@@ -102,12 +103,12 @@ export default function TransferPage() {
               <Search size={22} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
               <input value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" placeholder={loading ? "Loading products…" : "Scan barcode, or type name"} className={`${inputCls} h-16 pl-12`} />
             </div>
-            <button type="button" onClick={() => setCam(true)} aria-label="Scan with camera" className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-ink text-white lg:hidden"><Camera size={28} /></button>
+            <button type="button" onClick={() => setCam(true)} aria-label="Scan with camera" className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl2 bg-ink text-white lg:hidden"><Camera size={28} /></button>
             {hits.length > 0 && (
-              <div className="absolute left-0 right-0 top-[72px] z-20 max-h-[50dvh] overflow-y-auto rounded-2xl border-2 border-line bg-surface shadow-card dark:border-white/10 dark:bg-[#201c17]">
+              <div className="absolute left-0 right-0 top-[72px] z-20 max-h-[50dvh] overflow-y-auto rounded-xl2 border border-line bg-surface dark:border-white/[0.06] dark:bg-[#201c17]">
                 {hits.map((it) => (
                   <button type="button" key={it.id} onClick={() => add(it)} className="flex w-full items-center justify-between gap-3 border-b border-line px-4 py-3 text-left last:border-0 dark:border-white/10">
-                    <span className="min-w-0"><span className="block truncate text-[15px] font-bold text-ink dark:text-white">{it.n}</span><span className="block text-[12px] font-semibold text-muted">{it.b} · {rs(it.p)}</span></span>
+                    <span className="min-w-0"><span className="block truncate text-[15px] font-semibold text-ink dark:text-[#e7e2d8]">{it.n}</span><span className="block text-[12px] text-muted dark:text-[#a89f93]">{it.b} · {rs(it.p)}</span></span>
                     <span className={`text-[14px] font-extrabold tabular-nums ${it.q > 0 ? "text-[#15803d]" : "text-danger"}`}>here {it.q}</span>
                   </button>
                 ))}
@@ -119,9 +120,9 @@ export default function TransferPage() {
               const over = n0(l.qty) > l.item.q;
               return (
                 <Card key={l.item.id} className="flex items-center gap-3 !p-3">
-                  <div className="min-w-0 flex-1"><div className="truncate text-[16px] font-extrabold text-ink dark:text-white">{l.item.n}</div><div className={`text-[12px] font-semibold ${over ? "text-danger" : "text-muted"}`}>{l.item.b} · Head Office has {l.item.q}{over ? " — cannot send more than that" : ""}</div></div>
+                  <div className="min-w-0 flex-1"><div className="truncate text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">{l.item.n}</div><div className={`text-[12px] font-semibold ${over ? "text-danger" : "text-muted"}`}>{l.item.b} · Head Office has {l.item.q}{over ? " — cannot send more than that" : ""}</div></div>
                   <input value={l.qty} onChange={(e) => setLines((x) => x.map((y) => y.item.id === l.item.id ? { ...y, qty: e.target.value } : y))} inputMode="numeric" placeholder="0" aria-label="Pieces"
-                    className={`${inputCls} !w-24 text-center ${over ? "!border-danger" : "!border-[#0369a1]"}`} />
+                    className={`${inputCls} !w-24 text-center ${over ? "!border-danger" : ""}`} />
                   <button onClick={() => setLines((x) => x.filter((y) => y.item.id !== l.item.id))} aria-label="Remove" className="flex h-11 w-11 items-center justify-center rounded-full bg-danger-soft text-danger"><Trash2 size={18} /></button>
                 </Card>
               );
@@ -132,19 +133,19 @@ export default function TransferPage() {
           <Card>
             <Field label="Note (optional)"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. winter stock, box 2 of 3" className={inputCls} /></Field>
             <div className="mt-4 flex items-end justify-between"><span className="text-[13px] font-extrabold uppercase text-muted">Pieces</span><span className="text-[34px] font-extrabold leading-none tabular-nums text-ink dark:text-white">{total}</span></div>
-            <Big className="mt-3 w-full !min-h-[64px] !text-[20px]" Icon={Truck} tone="bg-[#0369a1] text-white" disabled={!ready} busy={busy} onClick={send}>SEND</Big>
+            <Big className="mt-3 w-full !min-h-[54px] !text-[15px]" Icon={Truck} tone="primary" disabled={!ready} busy={busy} onClick={send}>SEND</Big>
           </Card>
           <Card>
-            <h2 className="text-[15px] font-extrabold text-ink dark:text-white">Sent from here</h2>
-            <div className="mt-1 divide-y divide-line dark:divide-white/10">
-              {past.filter((t) => t.from_branch === shop?.branch_id).length === 0 && <p className="py-4 text-center text-[13px] font-semibold text-muted">Nothing sent yet</p>}
+            <h2 className="text-[15px] font-extrabold tracking-tight text-ink dark:text-[#f4f1ea]">Sent from here</h2>
+            <div className="mt-1 divide-y divide-line dark:divide-white/[0.06]">
+              {past.filter((t) => t.from_branch === shop?.branch_id).length === 0 && <p className="py-4 text-center text-[13px] text-muted dark:text-[#a89f93]">Nothing sent yet</p>}
               {past.filter((t) => t.from_branch === shop?.branch_id).map((t) => {
                 const short = t.status === "received" && n0(t.total_received) !== t.total_sent;
                 return (
                   <div key={t.id} className="py-2">
-                    <div className="flex items-center justify-between gap-2 text-[14px] font-bold text-ink dark:text-white"><span>{t.transfer_no} → {t.to_name.replace("Top Shop ", "")}</span>
-                      <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${t.status === "sent" ? "bg-amber-soft text-[#92400e]" : short ? "bg-danger-soft text-[#8a2d22]" : "bg-success-soft text-[#15803d]"}`}>{t.status === "sent" ? "ON THE WAY" : short ? `GOT ${t.total_received} OF ${t.total_sent}` : "RECEIVED"}</span></div>
-                    <div className="text-[12px] font-semibold text-muted">{t.total_sent} pcs · {new Date(t.sent_at).toLocaleDateString("en-PK", { day: "numeric", month: "short" })} · {t.sent_name}{t.receive_note ? " · " + t.receive_note : ""}</div>
+                    <div className="flex items-center justify-between gap-2 text-[14px] font-semibold text-ink dark:text-[#e7e2d8]"><span>{t.transfer_no} → {t.to_name.replace("Top Shop ", "")}</span>
+                      <Pill tone={t.status === "sent" ? "warn" : short ? "bad" : "good"}>{t.status === "sent" ? "On the way" : short ? `Got ${t.total_received} of ${t.total_sent}` : "Received"}</Pill></div>
+                    <div className="text-[12px] text-muted dark:text-[#a89f93]">{t.total_sent} pcs · {new Date(t.sent_at).toLocaleDateString("en-PK", { day: "numeric", month: "short" })} · {t.sent_name}{t.receive_note ? " · " + t.receive_note : ""}</div>
                   </div>
                 );
               })}
