@@ -49,9 +49,9 @@ import { BotToggle, BotButton } from "@/components/whatsapp/BotControls";
 import { useWaSettings, useWaTheme, playPing, FONT_PX, type QuickReply } from "@/components/whatsapp/waSettings";
 import "@/app/online/whatsapp/wa.css";
 
-type Filter = "all" | "unread" | "expiring" | "LM" | "TS" | "archived";
+type Filter = "all" | "team" | "unread" | "expiring" | "LM" | "TS" | "archived";
 const FILTERS: { key: Filter; label: string }[] = [
-  { key: "all", label: "All" }, { key: "unread", label: "Unread" }, { key: "expiring", label: "Reply soon" },
+  { key: "all", label: "All" }, { key: "team", label: "Needs team" }, { key: "unread", label: "Unread" }, { key: "expiring", label: "Reply soon" },
   { key: "LM", label: "Little Minors" }, { key: "TS", label: "TopShop" }, { key: "archived", label: "Archived" },
 ];
 
@@ -85,6 +85,11 @@ function ackOnly(c: Chat) {
   if (!words.length) return !/[0-9]/.test(raw) && raw.length <= 8;   // just an emoji, like 👍 or 🙏
   return words.length <= 8 && words.every((w) => ACK_WORDS.has(w));
 }
+/* NEEDS TEAM (2 Dec 2026, owner): chats the AI bot could not handle wait here
+   for a person; answering one clears it, and the answer teaches the bot
+   (online_wa_bot_lessons -> wa-learn). */
+const needsTeam = (c: Chat) => !!(c as Chat & { needs_team?: boolean | null }).needs_team;
+
 const waiting = (c: Chat) => c.last_dir === "in" && windowLeft(c) > 0 && !c.archived && !ackOnly(c);
 function WindowPill({ c }: { c: Chat }) {
   const left = windowLeft(c);
@@ -402,6 +407,7 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
     return pool.filter((c) => {
       if (filter === "archived" ? !c.archived : c.archived) return false;
       if (filter === "unread" && c.unread === 0) return false;
+      if (filter === "team" && !needsTeam(c)) return false;
       if (filter === "expiring" && !(waiting(c) && windowLeft(c) < 12 * H)) return false;
       if ((filter === "LM" || filter === "TS") && c.store_code !== filter) return false;
       if (!s) return true;
@@ -414,6 +420,7 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
 
   const counts = useMemo(() => ({
     unread: chats?.filter((c) => c.unread > 0 && !c.archived).length ?? 0,
+    team: chats?.filter((c) => needsTeam(c)).length ?? 0,
     archived: chats?.filter((c) => c.archived).length ?? 0,
     expiring: chats?.filter((c) => waiting(c) && windowLeft(c) < 12 * H).length ?? 0,
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -546,12 +553,12 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
             <div className="wa-dock-in flex items-center gap-1 overflow-x-auto rounded-full p-1 [scrollbar-width:none]">
               {FILTERS.map((f) => {
                 const on = filter === f.key;
-                const n = f.key === "unread" ? counts.unread : f.key === "archived" ? counts.archived : f.key === "expiring" ? counts.expiring : 0;
+                const n = f.key === "team" ? counts.team : f.key === "unread" ? counts.unread : f.key === "archived" ? counts.archived : f.key === "expiring" ? counts.expiring : 0;
                 return (
                   <button key={f.key} type="button" onClick={() => setFilter(f.key)} aria-pressed={on}
                     className={`wa-nano wa-press flex h-8 shrink-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium transition-colors ${on ? "wa-dock-on" : "wa-sub hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"}`}>
                     {f.key === "LM" ? "LM" : f.key === "TS" ? "TS" : f.label}
-                    {n > 0 && <span className={`min-w-[17px] rounded-full px-1 text-center text-[10px] font-bold leading-[17px] ${f.key === "unread" ? "bg-[#25d366] text-white dark:text-[#111b21]" : f.key === "expiring" ? (danger.length ? "bg-[#ea0038] text-white" : "bg-[#f59e0b] text-white") : "bg-black/10 dark:bg-white/15"}`}>{n}</span>}
+                    {n > 0 && <span className={`min-w-[17px] rounded-full px-1 text-center text-[10px] font-bold leading-[17px] ${f.key === "team" ? "bg-[#ea0038] text-white" : f.key === "unread" ? "bg-[#25d366] text-white dark:text-[#111b21]" : f.key === "expiring" ? (danger.length ? "bg-[#ea0038] text-white" : "bg-[#f59e0b] text-white") : "bg-black/10 dark:bg-white/15"}`}>{n}</span>}
                   </button>
                 );
               })}
