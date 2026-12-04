@@ -124,23 +124,6 @@ export const ROUTE_PERMS: Record<string, string[] | null> = {
   "/online/daraz": ["hub.daraz.view", "hub.daraz.manage"],
   "/online/daraz/finance": ["hub.daraz.view", "hub.daraz.manage"],
   "/online/daraz/import": ["hub.daraz.view", "hub.daraz.manage"],
-  /* SHOP TESTING — the in-house till replacing Nimbus (0136). pos.sell is the
-     counter: bill, expense, closing, price check. pos.stock is whoever receives
-     goods and prints barcodes. pos.manage opens all of it. */
-  "/shop-testing": ["pos.sell", "pos.stock", "pos.reports", "pos.manage"],
-  "/shop-testing/sale": ["pos.sell", "pos.manage"],
-  "/shop-testing/expense": ["pos.sell", "pos.manage"],
-  "/shop-testing/closing": ["pos.sell", "pos.manage"],
-  "/shop-testing/check": ["pos.sell", "pos.stock", "pos.manage"],
-  "/shop-testing/stock-in": ["pos.stock", "pos.manage"],
-  "/shop-testing/products": ["pos.stock", "pos.manage"],
-  "/shop-testing/reports": ["pos.reports", "pos.manage"],
-  /* 0139 — Head Office runs the stock. Sending is a stock job; receiving and
-     counting are done by the shop itself; the overview is for the office. */
-  "/shop-testing/transfer": ["pos.stock", "pos.manage"],
-  "/shop-testing/receive": ["pos.sell", "pos.manage"],
-  "/shop-testing/count": ["pos.sell", "pos.stock", "pos.manage"],
-  "/shop-testing/office": ["pos.reports", "pos.manage"],
   "/me": null,
 };
 
@@ -170,7 +153,6 @@ export const OTHER_DEPARTMENT_PERMS = [
   "carrefour.accounts.view", "carrefour.accounts.manage",
   "users.manage", "roles.manage",
   "wages.desk",
-  "pos.sell", "pos.stock", "pos.reports", "pos.manage",
 ];
 
 export function hasAny(perms: Set<string>, required: string[] | null): boolean {
