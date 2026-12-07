@@ -51,7 +51,7 @@ import "@/app/online/whatsapp/wa.css";
 
 type Filter = "all" | "team" | "unread" | "expiring" | "LM" | "TS" | "archived";
 const FILTERS: { key: Filter; label: string }[] = [
-  { key: "all", label: "All" }, { key: "team", label: "Needs team" }, { key: "unread", label: "Unread" }, { key: "expiring", label: "Reply soon" },
+  { key: "all", label: "All" }, { key: "team", label: "Assigned to agent" }, { key: "unread", label: "Unread" }, { key: "expiring", label: "Reply soon" },
   { key: "LM", label: "Little Minors" }, { key: "TS", label: "TopShop" }, { key: "archived", label: "Archived" },
 ];
 
