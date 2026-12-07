@@ -25,6 +25,7 @@ import "../app/kk-mobile.css";
 function usesOwnPhoneLayer(pathname: string) {
   return pathname === "/me" ||
     pathname === "/wage-desk" ||
+    pathname === "/shop-testing" || pathname.startsWith("/shop-testing/") ||
     pathname === "/online" || pathname.startsWith("/online/") ||
     pathname === "/retail" || pathname.startsWith("/retail/");
 }
@@ -79,7 +80,7 @@ function FullScreenGate({ children }: { children: React.ReactNode }) {
   if (!ready) return null;                       // nothing until we know
   if (!can(requiredFor(pathname))) return <AccessRestricted />;
   /* The Hub and Shops Sales animate inside their own layouts. */
-  if (pathname.startsWith("/online") || pathname.startsWith("/retail")) return <>{children}</>;
+  if (pathname.startsWith("/online") || pathname.startsWith("/retail") || pathname.startsWith("/shop-testing")) return <>{children}</>;
   const flavour = pathname === "/" ? "dept-home" : pathname.startsWith("/administration") ? "dept-admin"
     : pathname === "/wage-desk" ? "dept-wage" : "dept-me";
   return <div key={pathname} className={`dept-in ${flavour}`}>{children}</div>;
@@ -142,6 +143,7 @@ export default function AppFrame({ children }: { children: React.ReactNode }) {
     // K199 — the wage desk is a portal of its own, same reasoning as /me: the
     // wage supervisor has nowhere else to go, so no factory sidebar.
     pathname === "/wage-desk" ||
+    pathname === "/shop-testing" || pathname.startsWith("/shop-testing/") ||
     pathname === "/online" || pathname.startsWith("/online/") ||
     pathname === "/retail" || pathname.startsWith("/retail/");
   /* Session + password flag + permissions, in ONE parallel trip, drawn from

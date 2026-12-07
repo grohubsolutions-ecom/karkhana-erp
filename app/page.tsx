@@ -2,7 +2,7 @@
 import { useEffect, useState, type PointerEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Factory, ShoppingBag, Store, ShoppingCart, ShieldCheck, Wallet, ArrowUpRight, LogOut } from "lucide-react";
+import { Factory, ShoppingBag, Store, ShoppingCart, ShieldCheck, Wallet, ArrowUpRight, LogOut, ScanBarcode } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import ThemeToggle from "@/components/ThemeToggle";
 import { usePermissions } from "@/lib/usePermissions";
@@ -40,6 +40,10 @@ const DEPARTMENTS = [
   { href: "/retail", title: "Shops Sales", subtitle: "Retail shops · sales, cash book & commissions", icon: Store, tint: "salmon", anim: "store", chip: "dark:bg-salmon",
     needs: ["retail.access", "retail.dashboard.view", "retail.sales.view", "retail.cashbook.view",
             "retail.expenses.view", "retail.employees.view", "retail.payroll.view"] },
+  /* SHOP TESTING — the in-house till that is replacing Nimbus. Its own door,
+     because the cashier who uses it should see nothing else of Shops Sales. */
+  { href: "/shop-testing", title: "Shop Testing", subtitle: "Shop till · sale, expense, closing, stock & barcodes", icon: ScanBarcode, tint: "success", anim: "store", chip: "dark:bg-success",
+    needs: ["pos.sell", "pos.stock", "pos.reports", "pos.manage"] },
   /* K195 — Carrefour is one customer, but it pays on its own 100-day clock with
      its own deductions, so it has its own door. */
   { href: "/carrefour", title: "Carrefour", subtitle: "LPOs, invoices, returns, stock & finance", icon: ShoppingCart, tint: "lavender", anim: "cart", chip: "dark:bg-lavender",
@@ -90,6 +94,13 @@ export default function DepartmentChooser() {
   useEffect(() => {
     if (onlyWageDesk) router.replace("/wage-desk");
   }, [onlyWageDesk, router]);
+
+  /* ONE DOOR, NO LOBBY — for a shop cashier. A login that only opens the till
+     goes straight to it. */
+  const onlyTill = ready && visible.length === 1 && visible[0].href === "/shop-testing";
+  useEffect(() => {
+    if (onlyTill) router.replace("/shop-testing");
+  }, [onlyTill, router]);
 
   /* ONE DOOR, NO LOBBY — for the calling agent (H322). Her login opens the
      Calling Agent desk and nothing else in the Hub, so she goes straight in. */
