@@ -65,3 +65,67 @@ in this repo is older than what is live; it was not touched by this change.
 
 Bot-booked orders are still created as Paid, because `draftOrderComplete` has
 not been changed yet. Until that is done, wrongly-Paid orders keep arriving.
+
+---
+
+# H337 — Bot orders are COD again, and screenshots are caught
+
+Added 7 Dec 2026, in `supabase/functions/wa-meta/index.ts`.
+
+## 1. Orders are no longer created as Paid
+
+`draftOrderComplete` marks an order paid. That is its default, and the
+`paymentPending` argument it used to take no longer exists in the Admin API.
+So every order the bot booked arrived Paid by "manual" payment with no money
+received.
+
+The bot now uses `orderCreate` with `financialStatus: PENDING` and a pending
+Cash on Delivery transaction — exactly the shape an order from the website
+has (`gateway: "Cash on Delivery (COD)"`, transaction `SALE` / `PENDING`).
+
+The old draft path is kept for one case only: an app that cannot create orders
+at all, because it lacks `write_orders` on an offline token. Only a refusal of
+the mutation falls through to it — any other failure returns an error instead,
+because a failure after the order was created would otherwise book a second
+one. An order made that way is tagged **`⚠️ Paid in error - COD`** and the
+event row says so, so a wrong one is easy to find.
+
+Side effect, and it is the correct behaviour: bot orders now get the normal
+WhatsApp confirmation template. They were being skipped as "prepaid" only
+because they were wrongly Paid.
+
+## 2. A screenshot with no words now files a claim
+
+New bot tool `report_payment_claim`, plus a PAYMENTS rule in the bot's
+instructions: it may never say "payment received", "payment confirmed" or
+"order paid". It files the claim and tells the customer it is being confirmed.
+
+This covers what the database trigger cannot — a customer who sends only a
+receipt image and types nothing.
+
+## Deploying it
+
+`.github/workflows/deploy-function.yml` — Actions tab → **Deploy an edge
+function** → Run workflow → pick `wa-meta`.
+
+Needs one repository secret, once:
+`SUPABASE_ACCESS_TOKEN`, from https://supabase.com/dashboard/account/tokens
+
+It deploys one named function at a time on purpose. Several other functions in
+`supabase/functions/` are **older in this repo than what is running live**, so
+a deploy-everything job would roll them back. Only `wa-meta` and
+`payment-approve` are known to match.
+
+`supabase/functions/wa-meta/CHANGES.diff` is the full diff against what was
+running before, if you want to read it before deploying.
+
+## Checked before shipping
+
+- Syntax parse: clean.
+- Type check with Deno globals stubbed: no new errors. The one error it
+  reports (`Uint8Array` → `BlobPart`, in the voice-note upload) is identical
+  in the original file and is a Deno/DOM library artifact, not a fault.
+- Not tested against live Shopify. The first bot order after deploying is the
+  real test: it should show **Payment pending**, not Paid. If the app turns
+  out to lack `write_orders`, the order still books and carries the
+  `⚠️ Paid in error - COD` tag.

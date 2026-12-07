@@ -1,0 +1,63 @@
+name: Deploy an edge function
+
+# WHY THIS EXISTS
+# Edge functions were deployed by hand, by pasting the file into the Supabase
+# dashboard. wa-meta is 1,400 lines, and pasting it is the kind of job that
+# goes wrong once and takes the WhatsApp bot down for both stores. This runs
+# the deploy from the file in the repo, so what is reviewed is what ships.
+#
+# ONE FUNCTION AT A TIME, ON PURPOSE. Several functions in supabase/functions
+# are older here than what is running live, so deploying "everything" would
+# roll them back. Only the functions listed below are known to match, and you
+# pick one each time.
+#
+# SETUP, ONCE: Settings -> Secrets and variables -> Actions -> New secret
+#   name   SUPABASE_ACCESS_TOKEN
+#   value  a token from https://supabase.com/dashboard/account/tokens
+#
+# TO RUN: Actions tab -> "Deploy an edge function" -> Run workflow -> pick one.
+
+on:
+  workflow_dispatch:
+    inputs:
+      function:
+        description: Which function to deploy
+        required: true
+        default: wa-meta
+        type: choice
+        options:
+          - wa-meta
+          - payment-approve
+
+env:
+  PROJECT_REF: ozkhkhlwjblzgwmjbdde
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the file is there
+        run: |
+          f="supabase/functions/${{ inputs.function }}/index.ts"
+          test -f "$f" || { echo "::error::$f is missing"; exit 1; }
+          echo "Deploying $f ($(wc -l < "$f") lines)"
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      # Both of these check the caller themselves — wa-meta with Shopify's and
+      # Meta's signatures, payment-approve with the key or the Hub login — so
+      # the gateway must not demand a JWT as well.
+      - name: Deploy
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          supabase functions deploy "${{ inputs.function }}" \
+            --project-ref "$PROJECT_REF" \
+            --no-verify-jwt
+
+      - name: Done
+        run: echo "${{ inputs.function }} is live. Check Supabase -> Edge Functions -> Logs."
