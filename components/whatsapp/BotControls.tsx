@@ -47,7 +47,7 @@ export function BotToggle({ chat, canReply, live }: { chat: Chat; canReply: bool
     {waitingTeam && (
       <span title={c.team_reason ? `Bot handed over: ${c.team_reason}` : "The bot handed this chat to the team"}
         className="flex min-w-0 shrink items-center gap-1 rounded-full bg-[#ea0038]/15 px-2.5 py-1 text-[12px] font-semibold text-[#ea0038]">
-        <span className="shrink-0">Needs team</span>
+        <span className="shrink-0">Assigned to agent</span>
         {c.team_reason && <span className="hidden max-w-[260px] truncate font-normal lg:inline">· {c.team_reason}</span>}
       </span>
     )}
