@@ -414,13 +414,17 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
       return (c.name ?? "").toLowerCase().includes(s) || (c.order_name ?? "").toLowerCase().includes(s)
         || (digits.length >= 3 && (c.phone.includes(digits) || ("0" + c.phone.slice(2)).includes(digits)))
         || (c.last_text ?? "").toLowerCase().includes(s);
-    }).sort((a, b) => (filter === "expiring" ? windowLeft(a) - windowLeft(b) : 0));
+    }).sort((a, b) => (filter === "expiring" ? windowLeft(a) - windowLeft(b)
+      // Assigned to agent: chats with unread customer messages on top
+      : filter === "team" ? Number(b.unread > 0) - Number(a.unread > 0) : 0));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chats, filter, q, remote, nowTick]);
 
   const counts = useMemo(() => ({
     unread: chats?.filter((c) => c.unread > 0 && !c.archived).length ?? 0,
-    team: chats?.filter((c) => needsTeam(c)).length ?? 0,
+    /* 8 Dec 2026 (owner): the badge counts assigned chats with NEW customer
+       messages nobody has opened yet — not every chat ever handed over. */
+    team: chats?.filter((c) => needsTeam(c) && c.unread > 0 && !c.archived).length ?? 0,
     archived: chats?.filter((c) => c.archived).length ?? 0,
     expiring: chats?.filter((c) => waiting(c) && windowLeft(c) < 12 * H).length ?? 0,
     // eslint-disable-next-line react-hooks/exhaustive-deps

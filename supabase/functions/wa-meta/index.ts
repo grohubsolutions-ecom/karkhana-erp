@@ -51,6 +51,8 @@
 //      and emoji-only messages get no reply; a customer who asks for a person
 //      is told to type agent, and typing agent moves the chat to the
 //      "Assigned to agent" tab at once.
+//      8 Dec 2026 (owner): WhatsApp orders are booked as Payment pending (COD),
+//      never Paid — see createOrder.
 //      Website knowledge comes from wa-kb-sync ([FROM WEBSITE] entries).
 //   6. SELF-TEST: a POST with x-sync-key = SYNC_KEY runs the bot on made-up
 //      chats (reads the catalogue, changes nothing, sends nothing).
@@ -619,19 +621,32 @@ async function createOrder(ctx: { phone: string; store: string; wamid: string },
   }
   if (total > 25000) return "NOT DONE: orders above Rs 25,000 are booked by the team. Hand off.";
   const [first, ...rest] = String(input.full_name ?? "").trim().split(/\s+/);
-  const draft = await shopify(ctx.store, `mutation($input: DraftOrderInput!) { draftOrderCreate(input: $input) { draftOrder { id } userErrors { field message } } }`, {
-    input: {
-      lineItems, phone: "+92" + phone.slice(1), tags: ["🤖 WA Bot Order", "✅ WA Confirmed"], // confirmed in chat, so wa-auto-archive leaves it alone
-      note: `Booked on WhatsApp by the AI bot (chat ${ctx.phone}).`,
-      shippingAddress: { firstName: first || "Customer", lastName: rest.join(" ") || "-", address1: String(input.address).slice(0, 250), city: String(input.city).slice(0, 60), countryCode: "PK", phone: "+92" + phone.slice(1) },
-      billingAddress: { firstName: first || "Customer", lastName: rest.join(" ") || "-", address1: String(input.address).slice(0, 250), city: String(input.city).slice(0, 60), countryCode: "PK", phone: "+92" + phone.slice(1) },
+  /* 8 Dec 2026 (owner): a WhatsApp order is Cash on Delivery and must stay
+     UNPAID ("Payment pending"), so the courier collects the full amount.
+     Until today bot orders went through draftOrderComplete, which marks an
+     order PAID — that broke the owner's rule that only PayFast or the owner
+     may mark an order paid. orderCreate with financialStatus PENDING books it
+     exactly like a website COD order. */
+  const addr = { firstName: first || "Customer", lastName: rest.join(" ") || "-", address1: String(input.address).slice(0, 250), city: String(input.city).slice(0, 60), countryCode: "PK", phone: "+92" + phone.slice(1) };
+  const made = await shopify(ctx.store, `mutation($order: OrderCreateOrderInput!, $options: OrderCreateOptionsInput) {
+      orderCreate(order: $order, options: $options) { order { id name displayFinancialStatus totalPriceSet { shopMoney { amount } } } userErrors { field message } } }`, {
+    order: {
+      lineItems: lineItems.map((l) => ({ variantId: l.variantId, quantity: l.quantity })),
+      financialStatus: "PENDING", phone: "+92" + phone.slice(1),
+      tags: ["🤖 WA Bot Order", "✅ WA Confirmed", "COD"], // confirmed in chat, so wa-auto-archive leaves it alone
+      note: `Booked on WhatsApp by the AI bot (chat ${ctx.phone}). Cash on Delivery, NOT paid.`,
+      shippingAddress: addr, billingAddress: addr,
     },
+    options: { inventoryBehaviour: "DECREMENT_OBEYING_POLICY", sendReceipt: false, sendFulfillmentReceipt: false },
   });
-  const did = draft?.draftOrderCreate?.draftOrder?.id;
-  if (!did) return `NOT DONE: Shopify said ${(draft?.draftOrderCreate?.userErrors ?? []).map((e: any) => e.message).join("; ")}`;
-  const done = await shopify(ctx.store, `mutation($id: ID!) { draftOrderComplete(id: $id) { draftOrder { order { id name totalPriceSet { shopMoney { amount } } } } userErrors { message } } }`, { id: did });
-  const order = done?.draftOrderComplete?.draftOrder?.order;
-  if (!order) return `NOT DONE: Shopify said ${(done?.draftOrderComplete?.userErrors ?? []).map((e: any) => e.message).join("; ")}`;
+  const order = made?.orderCreate?.order;
+  if (!order) return `NOT DONE: Shopify said ${(made?.orderCreate?.userErrors ?? []).map((e: any) => e.message).join("; ")}`;
+  if (String(order.displayFinancialStatus ?? "").toUpperCase() === "PAID") {
+    // must never happen; if it does, flag it loudly so nobody books it with COD 0
+    await addTags(ctx.store, Number(order.id.split("/").pop()), ["⚠️ COD - NOT PAID, check payment"]).catch(() => null);
+    await db.from("online_wa_events").insert({ store_code: ctx.store, kind: "error", phone: ctx.phone, order_name: order.name, status: "failed",
+      error: `bot order ${order.name} came out PAID in Shopify; it is COD and unpaid`, dedupe_key: `bot_paid_err:${ctx.wamid}` });
+  }
   await db.from("online_wa_events").insert({
     store_code: ctx.store, kind: "bot", phone: ctx.phone, shopify_order_id: order.id.split("/").pop(), order_name: order.name,
     status: "order_created", body: `${picked.join(", ")} → ${input.full_name}, ${input.address}, ${input.city}, ${phone}`.slice(0, 500),
