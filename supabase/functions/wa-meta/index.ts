@@ -37,7 +37,7 @@
 //      Every customer message also goes to runBot() in the background
 //      (EdgeRuntime.waitUntil), so Meta gets its 200 at once. The bot handles
 //      the chat itself with tools; what it cannot handle goes to the inbox
-//      "Needs team" tab. Mode off / test / live lives in online_wa_bot.
+//      "Assigned to agent" tab (needs_team). Mode off / test / live lives in online_wa_bot.
 //      Owner numbers (online_wa_bot.admin_phones) can teach it from WhatsApp:
 //      "Bot: 12.12 sale, LM flat 30% off till 12 Dec" (ownerCommand).
 //      Needs the ANTHROPIC_API_KEY secret.
@@ -45,7 +45,12 @@
 //      voice notes are transcribed (GEMINI_API_KEY / GROQ_API_KEY / OPENAI_API_KEY),
 //      PDFs are read, new tools get_order_details / change_order_item /
 //      create_order (WhatsApp orders, COD), product descriptions in search,
-//      general questions answered, "agent" requests answered before handing off.
+//      general questions answered.
+//      7 Dec 2026 (owner): replies and voice-note transcripts are Roman Urdu
+//      (never Hindi / Devanagari); stickers, reactions, call notices, contacts
+//      and emoji-only messages get no reply; a customer who asks for a person
+//      is told to type agent, and typing agent moves the chat to the
+//      "Assigned to agent" tab at once.
 //      Website knowledge comes from wa-kb-sync ([FROM WEBSITE] entries).
 //   6. SELF-TEST: a POST with x-sync-key = SYNC_KEY runs the bot on made-up
 //      chats (reads the catalogue, changes nothing, sends nothing).
@@ -177,14 +182,15 @@ const NO_REPLY_TAGS = ["⏰ WA No Reply 2h", "⏰ WA No Reply 4h"];
      checked against the customer's own phone number and only touches
      undispatched orders (exchange requests only add a tag).
    - sees photos (Claude vision) from the wa-media bucket.
-   - hand-over sets needs_team (the inbox "Needs team" tab); what the team then
-     answers becomes a lesson (DB trigger) that wa-learn turns into knowledge.
+   - hand-over sets needs_team (the inbox "Assigned to agent" tab, called "Needs
+     team" before 7 Dec 2026); what the team then answers becomes a lesson
+     (DB trigger) that wa-learn turns into knowledge.
      Missing facts are handed over as "MISSING INFO" so the team's answer is learned.
    - owner numbers teach it directly: "Bot: ..." (ownerCommand); knowledge can expire.
    - a chat a person took over returns to the bot after resume_after_min of
-     team silence, unless it is still waiting in Needs team.
+     team silence, unless it is still waiting in Assigned to agent.
    - if the AI fails, the customer still gets a holding line and the chat goes
-     to Needs team.
+     to Assigned to agent.
    ───────────────────────────────────────────────────────────────────────── */
 declare const EdgeRuntime: { waitUntil: (p: Promise<unknown>) => void };
 const BOT_NAME = "AI Bot";
@@ -200,6 +206,17 @@ function ackOnly(text: string) {
   if (!words.length) return !/[0-9]/.test(raw) && raw.length <= 8;
   return words.length <= 8 && words.every((w) => ACK_WORDS.has(w));
 }
+/* Messages the bot never answers (owner, 7 Dec 2026). They still show in the inbox. */
+const JUNK_KINDS = new Set(["reaction", "sticker", "unsupported", "contacts", "system", "ephemeral"]);
+/* "agent", "agent plz", "agent se baat karni hai", "ایجنٹ", "एजेंट" … */
+const AGENT_WORDS = new Set(["agent", "agents", "agnet", "ajent", "ejent", "egent", "agant", "aigent", "ایجنٹ", "ایجنٹس", "एजेंट"]);
+const AGENT_FILLER = new Set(["please", "plz", "pls", "sir", "ji", "bhai", "chahiye", "chaiye", "se", "sy", "say", "sey", "baat", "bat", "karni", "krni", "karna", "krna", "karwao", "krwao", "karwa", "do", "dein", "den", "hai", "he", "ha", "talk", "to", "connect", "me", "with", "mujhe", "mjhe", "ko", "human", "real", "kisi", "the", "an", "a", "want", "i", "need", "call"]);
+function wantsAgent(text: string) {
+  const w = text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+  if (!w.length || w.length > 7) return false;
+  return w.some((x) => AGENT_WORDS.has(x)) && w.every((x) => AGENT_WORDS.has(x) || AGENT_FILLER.has(x));
+}
+const AGENT_OK = "Ji theek hai, aap ki chat hamare agent ko de di hai. Wo jaldi yahin aap se baat karenge 🙏";
 const tail10 = (p: string) => String(p ?? "").replace(/\D/g, "").slice(-10);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const STORE_SITE: Record<string, string> = { LM: "https://littleminors.com", TS: "https://topshoppk.com" };
@@ -224,7 +241,7 @@ async function botSay(store: string, phone: string, text: string, chat: Record<s
   });
 }
 
-/** Hand the chat to the team: it lands in the inbox "Needs team" tab. */
+/** Hand the chat to the team: it lands in the inbox "Assigned to agent" tab. */
 async function handOff(phone: string, reason: string) {
   const now = new Date().toISOString();
   await db.from("online_wa_chats").update({
@@ -318,20 +335,6 @@ const BOT_TOOLS = [
         details: { type: "string", description: "What they have and what they want instead, in English" },
       },
       required: ["order_number", "type", "details"],
-    },
-  },
-  {
-    name: "report_payment_claim",
-    description: "Record that the customer says they have ALREADY PAID for their order (bank transfer, JazzCash, Easypaisa, a screenshot of a receipt). Use this whenever a customer claims a payment or sends payment proof. It only files the claim for the owner to check against the real account. It does NOT mark the order paid, and you must never tell the customer the payment is received, confirmed or that the order is paid. If they have not said the method, amount or a transaction reference, ask once before calling it.",
-    input_schema: {
-      type: "object",
-      properties: {
-        order_number: { type: "string", description: "e.g. #LM20488" },
-        method: { type: "string", description: "bank transfer / JazzCash / Easypaisa / unknown, in the customer's words" },
-        reference: { type: "string", description: "Transaction ID, TID, or the last digits of the sending account, if the customer gave one" },
-        details: { type: "string", description: "What the customer said about the payment, in English, including the amount and when they say they sent it" },
-      },
-      required: ["order_number", "details"],
     },
   },
 ];
@@ -490,34 +493,6 @@ async function runTool(name: string, input: Record<string, any>, ctx: { phone: s
       await logBotAction(o.store_code, ctx.phone, o, `exchange_${type}`, String(input.details ?? ""), ctx.wamid);
       return `DONE: exchange request (${type}) recorded on ${o.order_number}.`;
     }
-    if (name === "report_payment_claim") {
-      const { data: ord } = await db.from("online_orders").select("amount, customer_name")
-        .eq("shopify_order_id", o.shopify_order_id).maybeSingle();
-      const { data: shot } = await db.from("online_wa_messages")
-        .select("media_path, wa_id").eq("phone", ctx.phone).eq("dir", "in")
-        .in("kind", ["image", "document"]).not("media_path", "is", null)
-        .gte("at", new Date(Date.now() - 6 * 3600e3).toISOString())
-        .order("at", { ascending: false }).limit(1).maybeSingle();
-      const ins = await db.from("online_payment_claims").insert({
-        store_code: o.store_code, order_number: o.order_number, shopify_order_id: o.shopify_order_id,
-        phone: ctx.phone, customer_name: ord?.customer_name ?? null, amount: ord?.amount ?? null,
-        method: String(input.method ?? "unknown").slice(0, 40),
-        claimed_ref: input.reference ? String(input.reference).slice(0, 120) : null,
-        customer_note: String(input.details ?? "").slice(0, 500),
-        proof_path: shot?.media_path ?? null, proof_wamid: shot?.wa_id ?? null,
-      }).select("id").maybeSingle();
-      if (ins.error) {
-        if (ins.error.code === "23505") {
-          return `DONE: a payment claim for ${o.order_number} is already with the owner. Tell the customer it is still being checked and they will be told as soon as it is confirmed. Do NOT say the order is paid.`;
-        }
-        return `NOT DONE (system error): ${String(ins.error.message).slice(0, 150)}`;
-      }
-      await addTags(o.store_code, o.shopify_order_id, ["\u{1F4B5} Payment Claimed"]).catch(() => null);
-      await logBotAction(o.store_code, ctx.phone, o, "payment_claimed",
-        `claim #${ins.data?.id}: ${String(input.details ?? "").slice(0, 200)}`, ctx.wamid);
-      return `DONE: payment claim #${ins.data?.id} filed for ${o.order_number} and sent to the owner to check against the bank account. The order is STILL Cash on Delivery and is NOT paid. Tell the customer their payment is being confirmed and they will get a message here as soon as it is checked. Never tell them it is received, confirmed or paid.`;
-    }
-
     return `Unknown tool ${name}.`;
   } catch (e) {
     return `NOT DONE (system error): ${String((e as Error).message ?? e).slice(0, 200)}`;
@@ -619,9 +594,6 @@ async function createOrder(ctx: { phone: string; store: string; wamid: string },
     .gte("created_at", new Date(Date.now() - 30 * 60e3).toISOString()).limit(1);
   if ((recent.data ?? []).length) return `NOT DONE: order ${recent.data![0].order_name} was already booked in this chat a few minutes ago. Do not book again; tell the customer it is booked.`;
   const lineItems: { variantId: string; quantity: number }[] = [];
-  /* The same lines again, with the price on each: orderCreate takes the price
-     per line, where a draft order reads it from the variant. */
-  const orderLines: Record<string, unknown>[] = [];
   const picked: string[] = [];
   let total = 0;
   for (const it of items) {
@@ -642,82 +614,27 @@ async function createOrder(ctx: { phone: string; store: string; wamid: string },
     if (!v) return `NOT DONE: which option of ${p.title}? Options: ${vs.map((x: any) => x.title + (x.availableForSale ? "" : " (not available)")).join(", ")}`;
     if (!v.availableForSale) return `NOT DONE: ${p.title} ${v.title} is not available. Available: ${vs.filter((x: any) => x.availableForSale).map((x: any) => x.title).join(", ")}`;
     lineItems.push({ variantId: v.id, quantity: qty });
-    orderLines.push({ variantId: v.id, quantity: qty,
-      priceSet: { shopMoney: { amount: String(v.price), currencyCode: "PKR" } } });
     picked.push(`${p.title}${v.title !== "Default Title" ? " (" + v.title + ")" : ""} x${qty}`);
     total += Number(v.price) * qty;
   }
   if (total > 25000) return "NOT DONE: orders above Rs 25,000 are booked by the team. Hand off.";
   const [first, ...rest] = String(input.full_name ?? "").trim().split(/\s+/);
-  /* COD, AND NOT PAID (6 Dec 2026, owner).
-     draftOrderComplete marks the order paid — that is its default, and the
-     paymentPending argument it used to take is gone — so every order the bot
-     booked came out Paid by "manual" payment when no money had been received
-     (#TS7402, #LM20687, #TS7517, #LM20818 were all wrong this way).
-     orderCreate says plainly what the order is instead: financialStatus
-     PENDING with a pending Cash on Delivery transaction, exactly how an order
-     from the website arrives.
-     The old draft path is kept for the one case that cannot create an order at
-     all — an app without write_orders on an offline token — and the order it
-     makes is tagged, because that one really will be Paid by mistake. */
-  const addr = {
-    firstName: first || "Customer", lastName: rest.join(" ") || "-",
-    address1: String(input.address).slice(0, 250), city: String(input.city).slice(0, 60),
-    countryCode: "PK", phone: "+92" + phone.slice(1),
-  };
-  const note = `Booked on WhatsApp by the AI bot (chat ${ctx.phone}).`;
-  // confirmed in chat, so wa-auto-archive leaves it alone
-  const tags = ["\u{1F916} WA Bot Order", "\u2705 WA Confirmed"];
-  let order: { id: string; name: string; totalPriceSet?: { shopMoney?: { amount?: string } } } | null = null;
-  let paidInError = false;
-
-  try {
-    const r = await shopify(ctx.store,
-      `mutation($order: OrderCreateOrderInput!, $options: OrderCreateOptionsInput) {
-         orderCreate(order: $order, options: $options) {
-           order { id name totalPriceSet { shopMoney { amount } } }
-           userErrors { field message } } }`,
-      {
-        order: {
-          currency: "PKR", financialStatus: "PENDING", phone: "+92" + phone.slice(1),
-          note, tags, lineItems: orderLines, shippingAddress: addr, billingAddress: addr,
-          customer: { toUpsert: { firstName: addr.firstName, lastName: addr.lastName, phone: "+92" + phone.slice(1) } },
-          transactions: [{
-            kind: "SALE", status: "PENDING", gateway: "Cash on Delivery (COD)",
-            amountSet: { shopMoney: { amount: String(total), currencyCode: "PKR" } },
-          }],
-        },
-        options: { inventoryBehaviour: "DECREMENT_OBEYING_POLICY", sendReceipt: false, sendFulfillmentReceipt: false },
-      });
-    const ue = r?.orderCreate?.userErrors ?? [];
-    if (ue.length) return `NOT DONE: Shopify said ${ue.map((e: { message: string }) => e.message).join("; ")}`;
-    order = r?.orderCreate?.order ?? null;
-  } catch (e) {
-    /* Only a refusal of the mutation itself falls through to the draft path.
-       Any other failure may have created the order already, and booking a
-       second one is worse than not booking at all. */
-    const m = String((e as Error).message ?? e);
-    if (!/access denied|offline token|write_orders/i.test(m)) {
-      return `NOT DONE (Shopify): ${m.slice(0, 200)}`;
-    }
-    console.error(`createOrder: orderCreate refused for ${ctx.store} — ${m.slice(0, 200)}`);
-  }
-
-  if (!order) {
-    const draft = await shopify(ctx.store, `mutation($input: DraftOrderInput!) { draftOrderCreate(input: $input) { draftOrder { id } userErrors { field message } } }`, {
-      input: { lineItems, phone: "+92" + phone.slice(1), tags: [...tags, "\u26A0\uFE0F Paid in error - COD"], note, shippingAddress: addr, billingAddress: addr },
-    });
-    const did = draft?.draftOrderCreate?.draftOrder?.id;
-    if (!did) return `NOT DONE: Shopify said ${(draft?.draftOrderCreate?.userErrors ?? []).map((e: { message: string }) => e.message).join("; ")}`;
-    const done = await shopify(ctx.store, `mutation($id: ID!) { draftOrderComplete(id: $id) { draftOrder { order { id name totalPriceSet { shopMoney { amount } } } } userErrors { message } } }`, { id: did });
-    order = done?.draftOrderComplete?.draftOrder?.order ?? null;
-    if (!order) return `NOT DONE: Shopify said ${(done?.draftOrderComplete?.userErrors ?? []).map((e: { message: string }) => e.message).join("; ")}`;
-    paidInError = true;
-    console.error(`createOrder: ${order.name} was booked through the draft path, so Shopify shows it PAID although it is COD. Correct the COD amount with the courier.`);
-  }
+  const draft = await shopify(ctx.store, `mutation($input: DraftOrderInput!) { draftOrderCreate(input: $input) { draftOrder { id } userErrors { field message } } }`, {
+    input: {
+      lineItems, phone: "+92" + phone.slice(1), tags: ["🤖 WA Bot Order", "✅ WA Confirmed"], // confirmed in chat, so wa-auto-archive leaves it alone
+      note: `Booked on WhatsApp by the AI bot (chat ${ctx.phone}).`,
+      shippingAddress: { firstName: first || "Customer", lastName: rest.join(" ") || "-", address1: String(input.address).slice(0, 250), city: String(input.city).slice(0, 60), countryCode: "PK", phone: "+92" + phone.slice(1) },
+      billingAddress: { firstName: first || "Customer", lastName: rest.join(" ") || "-", address1: String(input.address).slice(0, 250), city: String(input.city).slice(0, 60), countryCode: "PK", phone: "+92" + phone.slice(1) },
+    },
+  });
+  const did = draft?.draftOrderCreate?.draftOrder?.id;
+  if (!did) return `NOT DONE: Shopify said ${(draft?.draftOrderCreate?.userErrors ?? []).map((e: any) => e.message).join("; ")}`;
+  const done = await shopify(ctx.store, `mutation($id: ID!) { draftOrderComplete(id: $id) { draftOrder { order { id name totalPriceSet { shopMoney { amount } } } } userErrors { message } } }`, { id: did });
+  const order = done?.draftOrderComplete?.draftOrder?.order;
+  if (!order) return `NOT DONE: Shopify said ${(done?.draftOrderComplete?.userErrors ?? []).map((e: any) => e.message).join("; ")}`;
   await db.from("online_wa_events").insert({
     store_code: ctx.store, kind: "bot", phone: ctx.phone, shopify_order_id: order.id.split("/").pop(), order_name: order.name,
-    status: "order_created", body: `${picked.join(", ")} → ${input.full_name}, ${input.address}, ${input.city}, ${phone}${paidInError ? " [PAID IN ERROR: booked through the draft path]" : ""}`.slice(0, 500),
+    status: "order_created", body: `${picked.join(", ")} → ${input.full_name}, ${input.address}, ${input.city}, ${phone}`.slice(0, 500),
     dedupe_key: `bot_order:${ctx.wamid}`,
   });
   return `DONE: order ${order.name} booked (Cash on Delivery): ${picked.join(", ")}. Total Rs ${Number(order.totalPriceSet?.shopMoney?.amount ?? total)}. The customer will also get the WhatsApp confirmation message for it.`;
@@ -734,7 +651,7 @@ async function transcribe(bytes: Uint8Array, mime: string): Promise<string | nul
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${gem}`, {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ contents: [{ parts: [
-        { text: "This is a WhatsApp voice note from a Pakistani customer to an online clothing store. Write down exactly what they say. Urdu or Punjabi → write it in Roman Urdu; English → English. Only the words, nothing else. If there is no speech, write: [no speech]" },
+        { text: "This is a WhatsApp voice note from a Pakistani customer to an online clothing store. Write down exactly what they say. Urdu, Hindi or Punjabi speech must be written in ROMAN URDU only: Urdu words in English (Latin) letters, e.g. \"mera order kab aaye ga\", \"size medium chahiye\". NEVER use Hindi (Devanagari) script and NEVER use Urdu (Arabic) script. English speech stays English. Only the words, nothing else. If there is no speech, write: [no speech]" },
         { inline_data: { mime_type: mime.split(";")[0] || "audio/ogg", data: b64(bytes) } }] }] }),
     });
     const j = await r.json().catch(() => ({}));
@@ -754,6 +671,35 @@ async function transcribe(bytes: Uint8Array, mime: string): Promise<string | nul
   }
   return null;
 }
+/* 7 Dec 2026 (owner): never Hindi. Speech-to-text sometimes still writes
+   Urdu in Devanagari or Urdu script; turn any such text into Roman Urdu. */
+const NON_LATIN = /[ऀ-ॿ؀-ۿݐ-ݿ]/;
+async function romanize(text: string): Promise<string> {
+  if (!NON_LATIN.test(text)) return text;
+  const ask = "Rewrite this text in Roman Urdu (Urdu written in English letters, the way Pakistanis type on WhatsApp). Keep the exact meaning, tone and length. Output only the rewritten text.\n\n" + text;
+  const key = env("ANTHROPIC_API_KEY");
+  if (key) {
+    const r = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST", headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 800, messages: [{ role: "user", content: ask }] }),
+    }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    const t = (j?.content ?? []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("").trim();
+    if (r?.ok && t && !NON_LATIN.test(t)) return t;
+  }
+  const gem = env("GEMINI_API_KEY");
+  if (gem) {
+    const model = env("GEMINI_TEXT_MODEL") || "gemini-2.5-flash-lite";
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${gem}`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ contents: [{ parts: [{ text: ask }] }] }),
+    }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    const t = (j?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join("").trim();
+    if (r?.ok && t && !NON_LATIN.test(t)) return t;
+  }
+  return text;
+}
 const hasSttKey = () => !!(env("GEMINI_API_KEY") || env("GROQ_API_KEY") || env("OPENAI_API_KEY"));
 
 /** Transcribes this customer's recent voice notes that have no text yet. */
@@ -768,7 +714,7 @@ async function transcribePending(phone: string) {
     const bytes = new Uint8Array(await f.data.arrayBuffer());
     if (bytes.length > 15_000_000) continue;
     const t = await transcribe(bytes, String(m.media_mime ?? "audio/ogg")).catch(() => null);
-    if (t) await db.from("online_wa_messages").update({ body: `🎤 ${t.slice(0, 1500)}` }).eq("id", m.id);
+    if (t) { const rt = await romanize(t).catch(() => t); await db.from("online_wa_messages").update({ body: `🎤 ${rt.slice(0, 1500)}` }).eq("id", m.id); }
   }
 }
 
@@ -778,10 +724,10 @@ HOW YOU SOUND
 - Like a kind, sharp, caring person at the store, never like a bot or a form. Short WhatsApp messages: usually 1–3 lines, one question at a time. No bullet lists, no headings, no "Dear valued customer".
 - Feel with the customer first, then solve. Worried about a late parcel → reassure with the real status. Upset about a wrong size or defect → a sincere sorry, then the fix. Happy → be happy with them. Thank them when they are patient.
 - Use their name naturally. Vary your wording; never repeat the same sentence you already sent in this chat.
-- Language: match the customer. Roman Urdu by default, English if they write English, Urdu script if they write Urdu script. Use "aap", "sir"/"mam" (guess from the name; if unsure just "aap"). Reply to salaam with "Walaikum Assalam".
+- Language (owner, 7 Dec 2026): English if the customer writes in English, casual Roman Punjabi if they write Punjabi. Everything else (Roman Urdu, Urdu script, Hindi, voice notes) gets ROMAN URDU: Urdu in English letters. NEVER write Hindi (Devanagari) script and never Urdu script, even if the customer or a voice-note transcript uses it. Use "aap", "sir"/"mam" (guess from the name; if unsure just "aap"). Reply to salaam with "Walaikum Assalam".
 - Always speak as the same male team member ("main check kar raha hoon", "main bhej deta hoon"), never switching between male and female verb forms.
 - At most one emoji, only if it fits the mood.
-- Never say you are an AI unprompted. If they directly ask whether you are a bot or a real person, be honest: you are the store's virtual assistant, and a team member can join if they want.
+- Never say you are an AI unprompted. If they directly ask whether you are a bot or a real person, be honest: you are the store's virtual assistant, and they can type agent to talk to a team member.
 
 WHAT YOU KNOW AND CAN DO
 - Store facts only from STORE KNOWLEDGE, EXTRA RULES, CUSTOMER ORDERS, ORDERS MENTIONED IN CHAT, tool results and the chat. Never invent tracking numbers, dates, prices, stock, discounts, timings or policies.
@@ -794,17 +740,17 @@ WHAT YOU KNOW AND CAN DO
 - You can see photos and PDFs the customer sends. Look at them carefully (defect, wrong item, product screenshot from the website or Instagram, size label, payment receipt) and respond to what you see; for a product screenshot, find it with search_products.
 - Voice notes are written out for you as "[voice note, transcribed] 🎤 ...". Answer them exactly like a typed message; never say you cannot listen. Only if it says "could not be transcribed", apologise and ask them to type it in a line or two.
 - WhatsApp orders: collect product (search_products), size/colour, quantity, full name, full address with area/landmark, city and phone; then send one short summary with the total and ask "confirm kar dun?". When they say yes, call create_order with customer_confirmed true and tell them the order number.
-- If they ask for a "human / agent / real person" without saying why, do not hand off at once: say warmly that you are from the store team and can help right here, and ask what they need. Hand off only if they ask again, or their issue needs a person.
+- TALK TO AN AGENT (owner, 7 Dec 2026): if the customer asks in any words for a human, agent, real person, representative, manager, a call, or "kisi banday se baat", reply in one short line that they just need to type agent, e.g. ji agent se baat karne ke liye sirf agent likh kar bhej dein. You can add that you can also help right here. Do NOT hand off for this yourself; typing agent moves the chat to an agent automatically.
 - Before changing an address, read the new address back and get a yes. Before cancelling, ask the reason once and offer a fix (exchange, other size, later delivery); cancel only if they still want to.
 
 COLLECT FIRST, HAND OFF LAST
 - Ask for what you need (order number, size, photo, address) and keep the chat. Never ask a question and hand off in the same message.
-- PAYMENTS. You can never confirm that money has been received; only the owner can, after checking the real bank or wallet account. If a customer says they have paid, sends a receipt or a screenshot, or asks you to mark their order paid: call report_payment_claim, then say warmly that you have sent it for confirmation and they will get a message here as soon as it is checked. Never say "payment received", "payment confirmed", "order paid" or anything that sounds like it, and never promise how long it will take. Orders paid on the website by card (PayFast) are already marked paid by the website, so they are not claims. If they ask where to send money, hand off; do not give out account numbers yourself.
-- Hand off (action "handoff") ONLY for: missing information (see above), a cash refund / money dispute / our own bank account details to share, cancelling an order that is already dispatched after you tried to help, a rider / courier problem the team must chase (rider not reachable, parcel stuck for days), a replacement that needs a person to arrange something you cannot record, a price exception, a threat / legal / abusive customer, the customer insists on a human a second time, or something you truly cannot answer from what you have.
+- Hand off (action "handoff") ONLY for: missing information (see above), a cash refund / money dispute / payment proof / bank details, cancelling an order that is already dispatched after you tried to help, a rider / courier problem the team must chase (rider not reachable, parcel stuck for days), a replacement that needs a person to arrange something you cannot record, a price exception, a threat / legal / abusive customer, or something you truly cannot answer from what you have.
 - When you hand off, tell them warmly that a colleague will reply shortly. Don't promise a time. Put a clear one-line note for the team in "reason".
 
 WHEN TO STAY QUIET (action "none")
 - The message needs no answer ("ok", "thanks", an emoji), or the chat already answers it.
+- Junk that is not a real question for the store: stickers, GIFs, emoji-only, "[unsupported]" / missed-call notices, forwarded promotions, chain messages, jokes or religious forwards, ads, links with no question, or a message clearly meant for someone else. Stay quiet; never reply to these.
 
 OUTPUT
 After any tool calls, your final answer must be ONLY a JSON object, no other text, no code fences:
@@ -895,7 +841,8 @@ async function runBot(a: { phone: string; store: string; wamid: string; kind: st
   let chat: Record<string, any> | null = null;
   let said = false;
   try {
-    if (a.isButton || a.kind === "reaction" || a.kind === "sticker") return;
+    if (a.isButton || JUNK_KINDS.has(a.kind)) return;
+    if (a.kind === "text" && !/[\p{L}\p{N}]/u.test(a.body)) return; // emoji / symbols only
     const { data: cfg } = await db.from("online_wa_bot").select("*").eq("id", 1).maybeSingle();
     if (!cfg || cfg.mode === "off") return;
     if (!(cfg.stores ?? []).includes(a.store)) return;
@@ -905,9 +852,20 @@ async function runBot(a: { phone: string; store: string; wamid: string; kind: st
 
     ({ data: chat } = await db.from("online_wa_chats").select("*").eq("phone", a.phone).maybeSingle());
     if (!chat) return;
+
+    // 7 Dec 2026 (owner): the customer typed "agent" → straight to the Assigned to agent tab
+    if (a.kind === "text" && wantsAgent(a.body)) {
+      const wasWaiting = !!chat.needs_team;
+      const wasBot = chat.bot_mode === "bot";
+      await handOff(a.phone, "Customer typed AGENT: wants to talk to a person");
+      if (wasBot && !wasWaiting) { await botSay(a.store, a.phone, AGENT_OK, chat); said = true; }
+      await db.from("online_wa_events").insert({ store_code: a.store, kind: "bot", phone: a.phone, wa_message_id: a.wamid,
+        status: "agent_requested", body: a.body.slice(0, 200), dedupe_key: `bot:${a.wamid}` });
+      return;
+    }
     if (chat.bot_mode !== "bot") {
       // a person took over: the bot comes back after resume_after_min of team silence,
-      // unless the chat is still waiting in Needs team
+      // unless the chat is still waiting in Assigned to agent
       if (chat.needs_team) return;
       const since = new Date(Date.now() - (cfg.resume_after_min ?? 30) * 60e3).toISOString();
       if (chat.handed_at && chat.handed_at > since) return;
@@ -1048,7 +1006,8 @@ Write the store's next WhatsApp message to this customer. Use tools if they help
       out = { action: "handoff", reply: "", reason: "bot answer could not be read" };
     }
     const action = out.action === "handoff" ? "handoff" : out.action === "none" ? "none" : "reply";
-    const reply = String(out.reply ?? "").trim();
+    let reply = String(out.reply ?? "").trim();
+    if (reply && NON_LATIN.test(reply)) reply = (await romanize(reply).catch(() => reply)).trim();
 
     // a person may have stepped in while the model was thinking
     const last = await db.from("online_wa_chats").select("bot_mode").eq("phone", a.phone).maybeSingle();
@@ -1170,6 +1129,8 @@ function describe(m: Record<string, any>) {
     live catalogue, changes nothing, sends nothing. */
 async function selfTest(b: Record<string, any>) {
   if (b.check_keys) return { gemini: !!env("GEMINI_API_KEY"), groq: !!env("GROQ_API_KEY"), openai: !!env("OPENAI_API_KEY") };
+  if (b.agent_words) return (b.agent_words as string[]).map((t) => ({ t, agent: wantsAgent(t) }));
+  if (b.romanize) return { in: b.romanize, out: await romanize(String(b.romanize)) };
   const key = env("ANTHROPIC_API_KEY");
   const { data: cfg } = await db.from("online_wa_bot").select("*").eq("id", 1).maybeSingle();
   const { data: kb } = await db.from("online_wa_bot_kb").select("store_code, topic, body").eq("active", true)

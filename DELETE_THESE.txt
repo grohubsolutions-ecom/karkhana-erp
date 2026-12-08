@@ -1,7 +1,0 @@
-Delete these from your repo (they were removed for good):
-
-app/shop-testing/        (the whole folder)
-components/pos/          (the whole folder)
-lib/pos.ts
-
-If you leave them, the Vercel build fails with: Module not found: Can't resolve 'jsbarcode'
