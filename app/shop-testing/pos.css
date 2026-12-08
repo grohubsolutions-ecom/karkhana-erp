@@ -11,14 +11,32 @@
   body * { visibility: hidden !important; }
   .pos-print, .pos-print * { visibility: visible !important; }
   .pos-print { display: block; position: absolute; left: 0; top: 0; color: #000; font-family: Arial, Helvetica, sans-serif; }
-  .pos-bill { width: 72mm; font-size: 11px; line-height: 1.35; }
-  .pos-bill h1 { font-size: 15px; font-weight: 800; text-align: center; margin: 0; }
-  .pos-bill .c { text-align: center; }
-  .pos-bill .r { text-align: right; }
-  .pos-bill hr { border: 0; border-top: 1px dashed #000; margin: 4px 0; }
-  .pos-bill table { width: 100%; border-collapse: collapse; }
-  .pos-bill td { padding: 1px 0; vertical-align: top; }
-  .pos-bill .big { font-size: 15px; font-weight: 800; }
+  /* The bill: 80mm roll, 4mm inside padding (the page margin is 0 while a bill
+     is mounted). For a 58mm roll: width 58mm, padding 2mm. Everything is pure
+     black: grey fades on thermal paper. */
+  .pos-bill { width: 80mm; padding: 4mm; box-sizing: border-box; font-family: "Courier New", Consolas, monospace; font-size: 12px; line-height: 1.35; }
+  .pos-bill h1 { font-size: 18px; font-weight: 700; letter-spacing: .5px; text-align: center; margin: 0; }
+  .pos-bill .c { text-align: center; font-size: 11px; }
+  .pos-bill .meta { display: flex; justify-content: space-between; gap: 6px; margin: 6px 0 3px; padding: 4px 0; border-top: 2px solid #000; border-bottom: 2px solid #000; font-size: 11.5px; }
+  .pos-bill table { width: 100%; border-collapse: collapse; table-layout: fixed; font: inherit; }
+  .pos-bill .items { margin-top: 5px; }
+  .pos-bill col.c-item { width: 46%; }
+  .pos-bill col.c-qty { width: 10%; }
+  .pos-bill col.c-rate { width: 20%; }
+  .pos-bill col.c-amt { width: 24%; }
+  .pos-bill th { font-size: 11.5px; font-weight: 700; text-align: right; padding: 3px 0; border-bottom: 1px solid #000; }
+  .pos-bill th:first-child, .pos-bill td:first-child { text-align: left; }
+  .pos-bill td { text-align: right; vertical-align: top; padding: 1.5px 0; }
+  .pos-bill .items td { padding: 4px 0 3px; border-bottom: 1px dashed #000; }
+  .pos-bill .items tbody tr:last-child td { border-bottom: 2px solid #000; }
+  .pos-bill .nm { display: block; font-weight: 700; word-break: break-word; }
+  .pos-bill .sku { display: block; font-size: 10.5px; }
+  .pos-bill .num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .pos-bill .tot { margin-top: 5px; }
+  .pos-bill .tot td:first-child { width: 55%; }
+  .pos-bill .big td { font-size: 16px; font-weight: 700; padding: 5px 0; border-top: 2px solid #000; border-bottom: 2px solid #000; }
+  .pos-bill .foot { margin-top: 8px; padding-top: 6px; border-top: 1px dashed #000; text-align: center; font-size: 11px; }
+  .pos-bill .thanks { margin-top: 4px; font-weight: 700; }
   .pos-labels { width: 100%; }
   .pos-label { display: inline-block; width: 50mm; height: 30mm; padding: 1.5mm; box-sizing: border-box; text-align: center; overflow: hidden; page-break-inside: avoid; vertical-align: top; }
   .pos-label .nm { font-size: 9px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
