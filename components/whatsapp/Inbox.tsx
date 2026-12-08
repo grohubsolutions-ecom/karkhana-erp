@@ -721,7 +721,11 @@ const ChatRow = memo(function ChatRow({ c, on, onOpen, onFlag }: {
   const [menu, setMenu] = useState(false);
   const st = c.store_code ? STORE[c.store_code] : null;
   return (
-    <div className="wa-cv group relative">
+    /* 8 Dec 2026: wa-cv (content-visibility) clips anything drawn outside the
+       row, so the ⌄ menu (Pin / Mark as read / Archive) was cut off and hidden
+       under the next chat. While the menu is open the row drops wa-cv and
+       sits above its neighbours. */
+    <div className={`group relative ${menu ? "z-40" : "wa-cv"}`}>
       <button type="button" onClick={() => onOpen(c)} data-on={on}
         className="wa-row flex w-full items-center gap-3 px-3 text-left">
         <Avatar chat={c} />
