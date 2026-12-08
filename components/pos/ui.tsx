@@ -184,38 +184,52 @@ export function CameraScanner({ onCode, onClose }: { onCode: (code: string) => v
 export function PrintBill({ r }: { r: Receipt }) {
   const disc = r.gross - r.net;
   const ret = r.kind === "return";
+  const num = (v: number) => Math.round(Math.abs(v)).toLocaleString("en-PK");
   return (
     <div className="pos-print pos-bill">
+      {/* Zero page margin while a bill is on screen: the roll has no room for
+          the browser's own header/footer text. Labels keep their 3mm. */}
+      <style>{"@media print{@page{margin:0}}"}</style>
       <h1>{r.shop?.receipt_title || r.branch}</h1>
       {r.shop?.receipt_address && <div className="c">{r.shop.receipt_address}</div>}
       {r.shop?.receipt_phone && <div className="c">{r.shop.receipt_phone}</div>}
-      <hr />
-      <div>{ret ? "RETURN" : "Bill"} # <b>{r.invoice_no}</b>{r.ref_invoice ? ` (bill ${r.ref_invoice})` : ""}</div>
-      <div>{new Date(r.sold_at).toLocaleString("en-PK", { dateStyle: "medium", timeStyle: "short" })}</div>
+      <div className="meta">
+        <span>{ret ? "RETURN" : "Bill"} # <b>{r.invoice_no}</b>{r.ref_invoice ? ` (bill ${r.ref_invoice})` : ""}</span>
+        <span>{new Date(r.sold_at).toLocaleString("en-PK", { dateStyle: "medium", timeStyle: "short" })}</span>
+      </div>
       {r.cashier_name && <div>Cashier: {r.cashier_name}</div>}
       {r.customer_name && <div>Customer: {r.customer_name}</div>}
-      <hr />
-      <table><tbody>
-        {r.lines.map((l) => (
-          <tr key={l.id}>
-            <td>{l.name}<br />{Math.abs(l.qty)} x {Math.round(l.price).toLocaleString("en-PK")}{l.discount > 0 ? ` (-${Math.round(l.discount)})` : ""}</td>
-            <td className="r">{Math.round(Math.abs(l.net)).toLocaleString("en-PK")}</td>
-          </tr>
-        ))}
+      <table className="items">
+        <colgroup><col className="c-item" /><col className="c-qty" /><col className="c-rate" /><col className="c-amt" /></colgroup>
+        <thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead>
+        <tbody>
+          {r.lines.map((l) => (
+            <tr key={l.id}>
+              <td>
+                <span className="nm">{l.name}</span>
+                <span className="sku">{l.barcode}{l.discount > 0 ? ` · disc -${num(l.discount)}` : ""}</span>
+              </td>
+              <td className="num">{Math.abs(l.qty)}</td>
+              <td className="num">{num(l.price)}</td>
+              <td className="num">{num(l.net)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <table className="tot"><tbody>
+        <tr><td>Items</td><td className="num">{Math.abs(r.items)}</td></tr>
+        {!ret && disc > 0 && <><tr><td>Gross</td><td className="num">{rs(r.gross)}</td></tr><tr><td>Discount</td><td className="num">- {rs(disc)}</td></tr></>}
+        <tr className="big"><td>{ret ? "REFUND" : "TOTAL"}</td><td className="num">{rs(Math.abs(r.net))}</td></tr>
+        {!ret && r.paid_cash > 0 && <tr><td>Cash</td><td className="num">{rs(r.paid_cash)}</td></tr>}
+        {!ret && r.paid_card > 0 && <tr><td>Card</td><td className="num">{rs(r.paid_card)}</td></tr>}
+        {!ret && r.paid_jazzcash > 0 && <tr><td>JazzCash</td><td className="num">{rs(r.paid_jazzcash)}</td></tr>}
+        {!ret && r.paid_credit > 0 && <tr><td>Credit (udhaar)</td><td className="num">{rs(r.paid_credit)}</td></tr>}
+        {!ret && r.cash_received != null && r.cash_received > r.paid_cash && <tr><td>Change</td><td className="num">{rs(r.cash_received - r.paid_cash)}</td></tr>}
       </tbody></table>
-      <hr />
-      <table><tbody>
-        {!ret && disc > 0 && <><tr><td>Total</td><td className="r">{rs(r.gross)}</td></tr><tr><td>Discount</td><td className="r">-{rs(disc)}</td></tr></>}
-        <tr className="big"><td>{ret ? "REFUND" : "TO PAY"}</td><td className="r">{rs(Math.abs(r.net))}</td></tr>
-        {!ret && r.paid_cash > 0 && <tr><td>Cash</td><td className="r">{rs(r.paid_cash)}</td></tr>}
-        {!ret && r.paid_card > 0 && <tr><td>Card</td><td className="r">{rs(r.paid_card)}</td></tr>}
-        {!ret && r.paid_jazzcash > 0 && <tr><td>JazzCash</td><td className="r">{rs(r.paid_jazzcash)}</td></tr>}
-        {!ret && r.paid_credit > 0 && <tr><td>Credit (udhaar)</td><td className="r">{rs(r.paid_credit)}</td></tr>}
-        {!ret && r.cash_received != null && r.cash_received > r.paid_cash && <tr><td>Change</td><td className="r">{rs(r.cash_received - r.paid_cash)}</td></tr>}
-      </tbody></table>
-      <hr />
-      <div className="c">Items: {Math.abs(r.items)}</div>
-      {r.shop?.receipt_footer && <div className="c">{r.shop.receipt_footer}</div>}
+      <div className="foot">
+        {r.shop?.receipt_footer && <div>{r.shop.receipt_footer}</div>}
+        <div className="thanks">Thank you for shopping!</div>
+      </div>
     </div>
   );
 }
