@@ -58,6 +58,9 @@ export type SummaryRow = {
   /* H321: if the month's balance is MINUS, this much (Rs) is already off
      Earned and Payable. Plus hours never add pay. */
   hours_deduction?: number;
+  /* 12 Dec 2026: the calling agent's bonus, paid with the salary. It is
+     already inside Earned and Payable; this says how much of them it is. */
+  call_bonus?: number; call_bonus_parcels?: number;
 };
 type Row = SummaryRow;
 
@@ -207,8 +210,9 @@ export default function MonthlySummary({ department = "HUB" }: { department?: st
     advances: a.advances + Number(r.advance_cut ?? r.advances),
     carried: a.carried + Number(r.carried ?? 0),
     earned: a.earned + Number(r.gross),
+    bonus: a.bonus + Number(r.call_bonus ?? 0),
     payable: a.payable + Number(r.payable),
-  }), { present: 0, half: 0, absent: 0, lost: 0, balance: 0, given: 0, advances: 0, carried: 0, earned: 0, payable: 0 });
+  }), { present: 0, half: 0, absent: 0, lost: 0, balance: 0, given: 0, advances: 0, carried: 0, earned: 0, bonus: 0, payable: 0 });
 
   const isCurrentMonth = year === today.getFullYear() && month === today.getMonth() + 1;
   const stale = rowsKey !== key;
@@ -297,6 +301,7 @@ export default function MonthlySummary({ department = "HUB" }: { department?: st
                 )}
                 <span className="text-muted dark:text-[#a89f93]">{r.paid_off} off paid{Number(r.extra_days) > 0 ? ` +${r.extra_days}` : ""}</span>
                 {Number(r.given_days) > 0 && <span className="font-semibold text-emerald-700">+{dayCount(r.given_days)} extra day</span>}
+                {Number(r.call_bonus) > 0 && <span className="font-semibold text-emerald-700">+{rs(r.call_bonus)} calling bonus ({r.call_bonus_parcels} parcels)</span>}
                 <span className="font-semibold text-ink dark:text-[#e7e2d8]">{dayCount(r.counted_days)} counted</span>
                 {Number(r.advance_cut) > 0 && <span className="text-muted dark:text-[#a89f93]">advance {rs(r.advance_cut)}</span>}
                 {Number(r.carried) > 0 && <span className="font-semibold text-amber-700">{rs(r.carried)} → {nextShort}</span>}
@@ -320,7 +325,7 @@ export default function MonthlySummary({ department = "HUB" }: { department?: st
               <div className="flex justify-between text-[13px] font-semibold text-muted dark:text-[#a89f93]"><span>Total earned</span><span className="tabular-nums">{rs(t.earned)}</span></div>
               <div className="mt-0.5 flex justify-between text-[14px] font-extrabold text-ink dark:text-[#f4f1ea]"><span>Total payable</span><span>{rs(t.payable)}</span></div>
               <div className="mt-1 text-muted dark:text-[#a89f93]">
-                {t.present} present · {t.half} half · {t.absent} absent (− {rs(t.lost)}){t.given > 0 ? ` · +${dayCount(t.given)} extra` : ""} · advances {rs(t.advances)}
+                {t.present} present · {t.half} half · {t.absent} absent (− {rs(t.lost)}){t.given > 0 ? ` · +${dayCount(t.given)} extra` : ""}{t.bonus > 0 ? ` · calling bonus ${rs(t.bonus)}` : ""} · advances {rs(t.advances)}
                 {t.carried > 0 ? ` · ${rs(t.carried)} carried to ${nextShort}` : ""}
               </div>
             </div>
@@ -402,7 +407,15 @@ export default function MonthlySummary({ department = "HUB" }: { department?: st
                 <td className="px-3 py-3 text-right font-semibold tabular-nums">{dayCount(r.counted_days)}</td>
                 {/* Earned = the full wage for the counted days, before the
                     advance is taken off. Payable is what is left. */}
-                <td className="px-3 py-3 text-right tabular-nums">{rs(r.gross)}</td>
+                <td className="px-3 py-3 text-right tabular-nums">
+                  {rs(r.gross)}
+                  {Number(r.call_bonus) > 0 && (
+                    <div className="whitespace-nowrap text-[11px] font-semibold text-emerald-700"
+                         title={`${r.call_bonus_parcels} parcels delivered and paid by the courier`}>
+                      incl. {rs(r.call_bonus)} calling bonus
+                    </div>
+                  )}
+                </td>
                 <td className="px-3 py-3 text-right tabular-nums text-muted dark:text-[#a89f93]">
                   {Number(r.advance_cut) ? rs(r.advance_cut) : "—"}
                   {Number(r.carried) > 0 && (
@@ -442,7 +455,10 @@ export default function MonthlySummary({ department = "HUB" }: { department?: st
                 <td />
                 <td className="px-3 py-3 text-right tabular-nums text-emerald-700">{t.given > 0 ? `+${dayCount(t.given)}` : ""}</td>
                 <td />
-                <td className="px-3 py-3 text-right tabular-nums font-semibold">{rs(t.earned)}</td>
+                <td className="px-3 py-3 text-right tabular-nums font-semibold">
+                  {rs(t.earned)}
+                  {t.bonus > 0 && <div className="whitespace-nowrap text-[11px] text-emerald-700">incl. {rs(t.bonus)} bonus</div>}
+                </td>
                 <td className="px-3 py-3 text-right tabular-nums">
                   {rs(t.advances)}
                   {t.carried > 0 && <div className="text-[11px] text-amber-700">+{rs(t.carried)} → {nextShort}</div>}
@@ -481,6 +497,7 @@ export default function MonthlySummary({ department = "HUB" }: { department?: st
         Payable = counted days ÷ days in the month × salary − advance cut. A full month worked pays the full salary, in February as in August.
         Sundays and public holidays are paid for everyone; working a day off adds one extra day, and an extra day given is paid the same way.
         &ldquo;Hours&rdquo; is the month&rsquo;s balance: on each present day with a time in and out, hours worked minus the shift&rsquo;s hours, plus and minus added together — extra time one day covers short time another. A day short by no more than the grace (10 min) counts as 0. If the month ends in minus, the minus hours are cut from the salary at the day rate ÷ shift hours; plus hours add no pay. Days without a time out are not counted.
+        A calling agent&rsquo;s bonus (parcels delivered and paid by the courier, up to the end of the month) is added to Earned and paid with the salary; once the month is marked paid, the bonus count starts again from 0.
         Approved leave is paid in full; an absent day is not counted, and &ldquo;Lost&rdquo; is what it would have paid.
         Marking someone paid asks how much of their advance to cut; what is not cut moves to next month as &ldquo;Advance carried forward&rdquo;.
         {isCurrentMonth && " This month counts days up to today, so the figure grows as the month goes on."}
