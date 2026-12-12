@@ -23,6 +23,9 @@ import { usePermissions } from "@/lib/usePermissions";
 type Item = { item_id: string; barcode: string; name: string; category: string | null; quantity: number };
 
 const n = (v: number) => Number(v || 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
+/* Local calendar day, for "counted today". */
+const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+const LS_KEY = "kk.count.done";
 const signed = (v: number) => (v > 0 ? "+" : v < 0 ? "−" : "") + n(Math.abs(v));
 
 export default function Page() {
@@ -55,6 +58,20 @@ export default function Page() {
      second time, saying how many items and pieces go to nothing. */
   const [zeroRest, setZeroRest] = useState(false);
   const [armed, setArmed] = useState(false);
+  /* COUNTED TODAY — and therefore never touched by "Uncounted = 0".
+     A saved row's box is emptied, and after a refresh every box is empty, so
+     "no figure typed" alone would call an item counted ten minutes ago
+     uncounted and write it off. Two records keep that from happening: the
+     ledger (any stock-count movement dated today, from any computer) and this
+     browser's own note of what it saved today — which also covers a count
+     that matched the book and so wrote no movement at all. */
+  const [savedToday, setSavedToday] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(LS_KEY) || "null");
+      if (v && v.day === dayKey(new Date()) && Array.isArray(v.ids)) setSavedToday(new Set(v.ids as string[]));
+    } catch { /* a blocked or corrupt store only loses the convenience */ }
+  }, []);
   const boxes = useRef<Record<string, HTMLInputElement | null>>({});
 
   const load = useCallback(async () => {
@@ -85,14 +102,18 @@ export default function Page() {
   useEffect(() => { load(); }, [load]);
 
   /* Difference for one row, or null when the box is blank or not a number. */
+  const countedToday = (i: Item) =>
+    savedToday.has(i.item_id) ||
+    (!!last[i.barcode] && dayKey(new Date(last[i.barcode].at)) === dayKey(new Date()));
   /* The figure a row will be saved as: what was typed, or zero for an
      untyped row when the full count is on, or null — leave it alone. */
   const valOf = useCallback((i: Item): number | null => {
     const raw = (actual[i.item_id] ?? "").trim();
-    if (raw === "") return zeroRest ? 0 : null;
+    if (raw === "") return zeroRest && !countedToday(i) ? 0 : null;
     const v = Number(raw);
     return Number.isFinite(v) ? v : null;
-  }, [actual, zeroRest]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actual, zeroRest, savedToday, last]);
   const diffOf = useCallback((i: Item): number | null => {
     const v = valOf(i);
     return v === null ? null : v - i.quantity;
@@ -148,6 +169,10 @@ export default function Page() {
     const zeroReason = reason + " (not counted, set to 0)";
     const fails: Record<string, string> = {};
     const cleared: string[] = [];
+    /* Every row with a figure typed counts as counted today, changed or not —
+       taken before the save, because a row that matches the book is not in
+       `changed` and would otherwise leave no trace. */
+    const typed = items.filter((i) => (actual[i.item_id] ?? "").trim() !== "").map((i) => i.item_id);
     let ok = 0;
     /* One at a time, on purpose: each line is its own movement, and a refusal
        on one item must not take the rest of the count down with it. */
@@ -163,6 +188,10 @@ export default function Page() {
        reason beside them. */
     setActual((a) => { const c = { ...a }; cleared.forEach((id) => delete c[id]); return c; });
     setRowErr(fails);
+    const nowDone = new Set(savedToday);
+    typed.filter((id) => !fails[id]).forEach((id) => nowDone.add(id));
+    setSavedToday(nowDone);
+    try { localStorage.setItem(LS_KEY, JSON.stringify({ day: dayKey(new Date()), ids: [...nowDone] })); } catch { /* see above */ }
     const nFail = Object.keys(fails).length;
     if (ok) setDone(`${ok} item${ok === 1 ? "" : "s"} updated.`);
     if (nFail) setErr(`${nFail} item${nFail === 1 ? " was" : "s were"} not updated — see the rows below.`);
@@ -254,7 +283,7 @@ export default function Page() {
                           value={actual[i.item_id] ?? ""}
                           onChange={(e) => setActual((a) => ({ ...a, [i.item_id]: e.target.value }))}
                           onKeyDown={(e) => { if (e.key === "Enter") nextBox(idx); }}
-                          placeholder={zeroRest ? "0" : "—"}
+                          placeholder={countedToday(i) ? "counted" : zeroRest ? "0" : "—"}
                           className={`w-24 rounded-lg border px-2 py-1 text-right text-[13px] tnum outline-none focus:border-ink/40 disabled:bg-panel ${neg ? "border-danger" : "border-line"}`} />
                       </td>
                       <td className={`px-4 py-2 text-right tnum font-bold ${d == null || d === 0 ? "text-hint" : d > 0 ? "text-success" : "text-danger"}`}>
