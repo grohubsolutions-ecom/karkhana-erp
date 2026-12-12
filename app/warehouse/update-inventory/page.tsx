@@ -49,6 +49,12 @@ export default function Page() {
   const [rowErr, setRowErr] = useState<Record<string, string>>({});
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  /* FULL COUNT. Ticked, every product with no figure typed is taken as zero —
+     "what I counted is what there is; the rest is not here". It writes off
+     real stock, so it is off every time the page opens and the save asks a
+     second time, saying how many items and pieces go to nothing. */
+  const [zeroRest, setZeroRest] = useState(false);
+  const [armed, setArmed] = useState(false);
   const boxes = useRef<Record<string, HTMLInputElement | null>>({});
 
   const load = useCallback(async () => {
@@ -79,20 +85,29 @@ export default function Page() {
   useEffect(() => { load(); }, [load]);
 
   /* Difference for one row, or null when the box is blank or not a number. */
-  const diffOf = useCallback((i: Item): number | null => {
+  /* The figure a row will be saved as: what was typed, or zero for an
+     untyped row when the full count is on, or null — leave it alone. */
+  const valOf = useCallback((i: Item): number | null => {
     const raw = (actual[i.item_id] ?? "").trim();
-    if (raw === "") return null;
+    if (raw === "") return zeroRest ? 0 : null;
     const v = Number(raw);
-    if (!Number.isFinite(v)) return null;
-    return v - i.quantity;
-  }, [actual]);
+    return Number.isFinite(v) ? v : null;
+  }, [actual, zeroRest]);
+  const diffOf = useCallback((i: Item): number | null => {
+    const v = valOf(i);
+    return v === null ? null : v - i.quantity;
+  }, [valOf]);
 
   const changed = useMemo(
     () => items.filter((i) => { const d = diffOf(i); return d !== null && d !== 0; }),
     [items, diffOf]);
   const plus = changed.reduce((s, i) => s + Math.max(diffOf(i)!, 0), 0);
   const minus = changed.reduce((s, i) => s + Math.max(-diffOf(i)!, 0), 0);
-  const bad = changed.some((i) => Number(actual[i.item_id]) < 0);
+  const bad = changed.some((i) => (valOf(i) ?? 0) < 0);
+  /* The untyped rows the full count is about to zero, and what they hold. */
+  const zeroed = zeroRest ? changed.filter((i) => (actual[i.item_id] ?? "").trim() === "") : [];
+  const zeroedPcs = zeroed.reduce((s, i) => s + Math.max(i.quantity, 0), 0);
+  useEffect(() => { setArmed(false); }, [actual, zeroRest]);
 
   const cats = useMemo(() => {
     const c: Record<string, number> = {};
@@ -126,8 +141,11 @@ export default function Page() {
   async function saveAll() {
     if (!supabase || saving || changed.length === 0) return;
     if (bad) { setErr("A quantity cannot be below zero — fix the rows marked in red."); return; }
+    /* First press only arms it; the button then says what is about to go. */
+    if (zeroed.length > 0 && !armed) { setArmed(true); return; }
     setSaving(true); setErr(""); setDone("");
     const reason = "stock count" + (note.trim() ? " — " + note.trim() : "");
+    const zeroReason = reason + " (not counted, set to 0)";
     const fails: Record<string, string> = {};
     const cleared: string[] = [];
     let ok = 0;
@@ -135,7 +153,8 @@ export default function Page() {
        on one item must not take the rest of the count down with it. */
     for (const i of changed) {
       const { error } = await supabase.rpc("khana_set_stock", {
-        p_item_id: i.item_id, p_new_quantity: Number(actual[i.item_id]), p_reason: reason,
+        p_item_id: i.item_id, p_new_quantity: valOf(i)!,
+        p_reason: (actual[i.item_id] ?? "").trim() === "" ? zeroReason : reason,
       });
       if (error) fails[i.item_id] = error.message;
       else { ok += 1; cleared.push(i.item_id); }
@@ -148,6 +167,7 @@ export default function Page() {
     if (ok) setDone(`${ok} item${ok === 1 ? "" : "s"} updated.`);
     if (nFail) setErr(`${nFail} item${nFail === 1 ? " was" : "s were"} not updated — see the rows below.`);
     else setNote("");
+    setZeroRest(false); setArmed(false);
     setSaving(false);
     load();
   }
@@ -181,13 +201,19 @@ export default function Page() {
             <input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} />
             Only counted
           </label>
+          {canManage && (
+            <label className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold ${zeroRest ? "bg-danger-soft text-danger" : "border border-line text-ink/70"}`}>
+              <input type="checkbox" checked={zeroRest} onChange={(e) => setZeroRest(e.target.checked)} />
+              Uncounted = 0
+            </label>
+          )}
           {/* Always here, even before anything is typed — a save button that
               only appears later, at the foot of the page, reads as missing. */}
           {canManage && (
             <button onClick={saveAll} disabled={saving || bad || changed.length === 0}
               className="flex items-center gap-1.5 rounded-full bg-ink px-5 py-2.5 text-[13px] font-semibold text-white disabled:opacity-40">
               {saving ? <Loader2 size={14} className="animate-spin" /> : <ClipboardCheck size={14} />}
-              {saving ? "Updating…" : changed.length ? `Update inventory (${changed.length})` : "Update inventory"}
+              {saving ? "Updating…" : armed ? `Confirm — set ${zeroed.length} uncounted to 0` : changed.length ? `Update inventory (${changed.length})` : "Update inventory"}
             </button>
           )}
         </div>
@@ -212,7 +238,7 @@ export default function Page() {
               <tbody>
                 {shown.map((i, idx) => {
                   const d = diffOf(i);
-                  const neg = (actual[i.item_id] ?? "").trim() !== "" && Number(actual[i.item_id]) < 0;
+                  const neg = (valOf(i) ?? 0) < 0;
                   return (
                     <tr key={i.item_id} className={`border-b border-line/60 last:border-0 ${d ? "bg-amber-soft/40" : ""}`}>
                       <td className="px-4 py-2 tnum text-muted">{manual[i.barcode] || i.barcode}</td>
@@ -228,7 +254,7 @@ export default function Page() {
                           value={actual[i.item_id] ?? ""}
                           onChange={(e) => setActual((a) => ({ ...a, [i.item_id]: e.target.value }))}
                           onKeyDown={(e) => { if (e.key === "Enter") nextBox(idx); }}
-                          placeholder="—"
+                          placeholder={zeroRest ? "0" : "—"}
                           className={`w-24 rounded-lg border px-2 py-1 text-right text-[13px] tnum outline-none focus:border-ink/40 disabled:bg-panel ${neg ? "border-danger" : "border-line"}`} />
                       </td>
                       <td className={`px-4 py-2 text-right tnum font-bold ${d == null || d === 0 ? "text-hint" : d > 0 ? "text-success" : "text-danger"}`}>
@@ -260,6 +286,11 @@ export default function Page() {
               <b>{changed.length}</b> item{changed.length === 1 ? "" : "s"} to adjust
               {plus > 0 && <span className="ml-2 font-bold text-success">+{n(plus)}</span>}
               {minus > 0 && <span className="ml-2 font-bold text-danger">−{n(minus)}</span>}
+              {zeroed.length > 0 && (
+                <span className="ml-2 rounded-full bg-danger-soft px-2 py-0.5 text-[12px] font-semibold text-danger">
+                  {zeroed.length} uncounted item{zeroed.length === 1 ? "" : "s"} ({n(zeroedPcs)} pcs) will be set to 0
+                </span>
+              )}
             </span>
             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)"
               className="min-w-0 flex-1 rounded-xl2 border border-line bg-surface px-3 py-2 text-[13px] outline-none focus:border-ink/30" />
@@ -268,7 +299,7 @@ export default function Page() {
             <button onClick={saveAll} disabled={saving || bad}
               className="flex items-center gap-1.5 rounded-full bg-ink px-5 py-2.5 text-[13px] font-semibold text-white disabled:opacity-50">
               {saving ? <Loader2 size={14} className="animate-spin" /> : <ClipboardCheck size={14} />}
-              {saving ? "Updating…" : "Update inventory"}
+              {saving ? "Updating…" : armed ? `Confirm — set ${zeroed.length} uncounted to 0` : "Update inventory"}
             </button>
           </div>
         </div>
