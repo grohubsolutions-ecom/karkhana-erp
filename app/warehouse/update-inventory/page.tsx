@@ -31,6 +31,12 @@ export default function Page() {
 
   const [items, setItems] = useState<Item[]>([]);
   const [manual, setManual] = useState<Record<string, string>>({});
+  /* The last count adjustment each item had, by barcode. Once a count is
+     saved the book equals the shelf and the live difference is gone — but
+     "what did the count change?" is exactly what gets asked afterwards, so
+     the Difference column goes on showing it. Read from the ledger, so it
+     survives a refresh and shows counts saved by anyone. */
+  const [last, setLast] = useState<Record<string, { d: number; at: string }>>({});
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [done, setDone] = useState("");
@@ -48,10 +54,19 @@ export default function Page() {
   const load = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase) { setLoading(false); return; }
     setLoading(true); setErr("");
-    const [i, m] = await Promise.all([
+    const [i, m, c] = await Promise.all([
       supabase.from("v_khana_stock").select("item_id,barcode,name,category,quantity").order("name"),
       supabase.from("v_warehouse_report").select("system_code,manual_code"),
+      supabase.from("v_khana_movements").select("barcode,movement_type,quantity,created_at")
+        .ilike("note", "correction: stock count%").is("voided_at", null)
+        .order("created_at", { ascending: false }).limit(1000),
     ]);
+    const lm: Record<string, { d: number; at: string }> = {};
+    ((c.data as { barcode: string; movement_type: string; quantity: number; created_at: string }[]) ?? []).forEach((r) => {
+      /* Newest first, so the first one seen for a barcode is its latest. */
+      if (!lm[r.barcode]) lm[r.barcode] = { d: (r.movement_type === "IN" ? 1 : -1) * Number(r.quantity), at: r.created_at };
+    });
+    setLast(lm);
     if (i.error) setErr(i.error.message);
     setItems(((i.data as Item[]) ?? []).map((x) => ({ ...x, quantity: Number(x.quantity) || 0 })));
     const mm: Record<string, string> = {};
@@ -166,6 +181,15 @@ export default function Page() {
             <input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} />
             Only counted
           </label>
+          {/* Always here, even before anything is typed — a save button that
+              only appears later, at the foot of the page, reads as missing. */}
+          {canManage && (
+            <button onClick={saveAll} disabled={saving || bad || changed.length === 0}
+              className="flex items-center gap-1.5 rounded-full bg-ink px-5 py-2.5 text-[13px] font-semibold text-white disabled:opacity-40">
+              {saving ? <Loader2 size={14} className="animate-spin" /> : <ClipboardCheck size={14} />}
+              {saving ? "Updating…" : changed.length ? `Update inventory (${changed.length})` : "Update inventory"}
+            </button>
+          )}
         </div>
 
         {loading ? (
@@ -208,7 +232,15 @@ export default function Page() {
                           className={`w-24 rounded-lg border px-2 py-1 text-right text-[13px] tnum outline-none focus:border-ink/40 disabled:bg-panel ${neg ? "border-danger" : "border-line"}`} />
                       </td>
                       <td className={`px-4 py-2 text-right tnum font-bold ${d == null || d === 0 ? "text-hint" : d > 0 ? "text-success" : "text-danger"}`}>
-                        {d == null ? "—" : d === 0 ? "0 · matches" : signed(d)}
+                        {d != null ? (d === 0 ? "0 · matches" : signed(d))
+                          : last[i.barcode] ? (
+                            <span className={last[i.barcode].d > 0 ? "text-success" : "text-danger"}>
+                              {signed(last[i.barcode].d)}
+                              <span className="block text-[10.5px] font-normal text-hint">
+                                counted {new Date(last[i.barcode].at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+                              </span>
+                            </span>
+                          ) : "—"}
                       </td>
                     </tr>
                   );
