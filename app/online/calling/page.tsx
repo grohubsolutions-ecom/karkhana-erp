@@ -56,7 +56,7 @@ type Case = {
 type Counts = { archive: number; return: number; later: number; office: number; waiting: number; done_today: number; called_today: number };
 type Board = { ok: boolean; error?: string; may_manage: boolean; counts: Counts; rows: Case[]; settings?: { bonus_amount: number; bonus_archive: number; bonus_review: number; bonus_return: number; starts_on: string } };
 type BonusLine = { agent: string; source: string; worked_order: string; order_number: string; tracking_id: string; courier: string | null; delivery_status: string | null; cpr_number: string | null; earned_on: string | null; state: "earned" | "pending" | "lost"; amount: number; rate: number; worked_at: string };
-type BonusPerson = { agent: string; earned_parcels: number; earned: number; pending_parcels: number; pending: number; lost_parcels: number };
+type BonusPerson = { agent: string; earned_parcels: number; earned: number; pending_parcels: number; pending: number; lost_parcels: number; paid?: number; paid_parcels?: number };
 type Bonus = { ok: boolean; error?: string; month: string; bonus_amount: number; rates: { archive: number; review: number; return: number }; starts_on: string; may_manage: boolean; people: BonusPerson[]; lines: BonusLine[] };
 type Tab = "archive" | "review" | "return" | "office" | "history" | "bonus";
 type Shop = "All" | "LM" | "TS";
@@ -558,7 +558,8 @@ function BonusView() {
               <div key={p.agent} className="rounded-xl2 border border-line bg-surface p-4 dark:border-white/[0.06] dark:bg-[#201c17]">
                 <div className="flex items-center gap-2 text-[14px] font-bold text-ink dark:text-[#f4f1ea]"><Wallet size={16} /> {p.agent}</div>
                 <div className="mt-2 text-[26px] font-extrabold text-emerald-700 dark:text-emerald-300">{rs(p.earned)}</div>
-                <div className="text-[12px] text-muted">{p.earned_parcels} parcels paid this month</div>
+                <div className="text-[12px] text-muted">{p.earned_parcels} parcels earned — will be paid with the next salary</div>
+                {Number(p.paid) > 0 && <div className="mt-1 text-[12.5px] font-semibold text-emerald-700 dark:text-emerald-300">Paid with salary this month: {rs(p.paid)} ({p.paid_parcels} parcels)</div>}
                 <div className="mt-2 text-[12.5px] text-ink dark:text-[#f4f1ea]">Pending: {p.pending_parcels} parcels ({rs(p.pending)} if all are paid)</div>
                 <div className="text-[12.5px] text-muted">Returned (no bonus): {p.lost_parcels}</div>
               </div>
@@ -645,7 +646,7 @@ function BonusBanner({ onOpen }: { onOpen: () => void }) {
       <div className="min-w-0 flex-1">
         <div className="text-[12px] font-semibold opacity-90">{b.may_manage ? `Calling bonus — ${month} (all agents)` : `Your bonus — ${month}`}</div>
         <div className="text-[22px] font-extrabold leading-tight">{rs(earned)}</div>
-        <div className="text-[12px] opacity-90">{paid} paid · {pendN} waiting for payment ({rs(pend)})</div>
+        <div className="text-[12px] opacity-90">{paid} parcels · paid with the salary · {pendN} waiting for payment ({rs(pend)})</div>
       </div>
       <span className="shrink-0 text-[12px] font-bold underline">Details</span>
     </button>

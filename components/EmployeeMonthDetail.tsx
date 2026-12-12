@@ -128,7 +128,8 @@ export default function EmployeeMonthDetail({
   const gross = Number(row.gross ?? 0);
   /* H321: gross already has the minus-hours cut taken off. The breakdown
      starts from the days' pay BEFORE it, so the cut is seen coming off. */
-  const daysPay = gross + Number(row.hours_deduction ?? 0);
+  const callBonus = Number(row.call_bonus ?? 0);
+  const daysPay = gross + Number(row.hours_deduction ?? 0) - callBonus;
   const given = Number(row.given_days ?? 0);
   const cut = Number(row.advance_cut ?? row.advances ?? 0);
   const carried = Number(row.carried ?? 0);
@@ -375,6 +376,12 @@ export default function EmployeeMonthDetail({
                   {Number(row.hours_deduction) > 0 ? " · minus hours cut from salary" : " · plus or even, nothing cut"}
                 </span>
                 <span className="tabular-nums">{Number(row.hours_deduction) > 0 ? `− ${rs(row.hours_deduction)}` : "Rs 0"}</span>
+              </div>
+            )}
+            {callBonus > 0 && (
+              <div className="flex justify-between font-semibold text-emerald-700">
+                <span>Calling bonus — {row.call_bonus_parcels} parcels delivered and paid{row.is_paid ? "" : " so far"}</span>
+                <span className="tabular-nums">+ {rs(callBonus)}</span>
               </div>
             )}
             <div className="flex justify-between">

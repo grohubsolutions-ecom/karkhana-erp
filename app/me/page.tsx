@@ -60,6 +60,8 @@ type Pay = {
   given_days?: number; given_pay?: number; advance_cut?: number; carried?: number;
   /* H321: hours balance and what minus hours cost (already off gross). */
   time_balance?: number; balance_days?: number; hours_deduction?: number;
+  /* Calling bonus, paid with the salary (already inside gross and payable). */
+  call_bonus?: number; call_bonus_parcels?: number;
 };
 type Day = { day: number; status: string };
 type Adv = { date: string; amount: number; note: string | null };
@@ -225,7 +227,8 @@ export default function MyPortal() {
      Hamza Khan's August was overstated by Rs 7,700. */
   const gross = Number(pay?.gross ?? 0);
   /* H321: the days' pay before the minus-hours cut, for the breakdown. */
-  const daysPay = gross + Number(pay?.hours_deduction ?? 0);
+  const callBonus = Number(pay?.call_bonus ?? 0);
+  const daysPay = gross + Number(pay?.hours_deduction ?? 0) - callBonus;
   const given = Number(pay?.given_days ?? 0);
   /* What actually comes off: the amount chosen when the month was paid, or —
      before it is paid — the whole advance. */
@@ -509,6 +512,17 @@ export default function MyPortal() {
                     <dd className={`shrink-0 font-semibold tabular-nums ${Number(pay?.hours_deduction) > 0 ? "text-red-700" : "text-muted dark:text-[#a89f93]"}`}>
                       {Number(pay?.hours_deduction) > 0 ? `− ${money(pay?.hours_deduction)}` : money(0)}
                     </dd>
+                  </div>
+                )}
+                {callBonus > 0 && (
+                  <div className="flex items-baseline justify-between gap-4 border-b border-line px-4 py-2.5 dark:border-white/[0.06] sm:px-5">
+                    <dt className="text-muted dark:text-[#a89f93]">
+                      Calling bonus — {pay?.call_bonus_parcels} parcels
+                      <span className="mt-0.5 block text-[11.5px] text-hint dark:text-[#8a8175]">
+                        delivered and paid by the courier; paid to you with this salary
+                      </span>
+                    </dt>
+                    <dd className="shrink-0 font-semibold tabular-nums text-emerald-700">+ {money(callBonus)}</dd>
                   </div>
                 )}
                 {advCut > 0 && (
