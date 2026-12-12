@@ -67,6 +67,7 @@ const NAV: NavItem[] = [
     { label: "New GRN", href: "/warehouse/grn-in" },
     { label: "STR", href: "/warehouse/grn-out" },
     { label: "Products", href: "/warehouse/products" },
+    { label: "Update inventory", href: "/warehouse/update-inventory" },
     { label: "GR out", href: "/warehouse/returns" },
     { label: "Staff management", sub: [
       { label: "New staff induction", href: "/warehouse/staff/induction" },
