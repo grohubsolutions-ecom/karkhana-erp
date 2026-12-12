@@ -32,6 +32,9 @@ export const ROUTE_PERMS: Record<string, string[] | null> = {
   "/str/factory": ["production.view", "production.entry"],
   "/str/warehouse": ["khana.manage", "khana.stock.out"],
   "/warehouse/products": ["khana.view"],
+  /* The physical count. Only someone who may correct stock — the RPC behind
+     it (khana_set_stock) refuses anyone else anyway. */
+  "/warehouse/update-inventory": ["khana.manage"],
   "/warehouse/grn-in": ["khana.view"],
   "/warehouse/grn-out": ["khana.view"],
   "/warehouse/returns": ["khana.manage", "khana.return"],

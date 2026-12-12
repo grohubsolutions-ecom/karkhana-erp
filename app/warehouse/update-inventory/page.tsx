@@ -1,0 +1,246 @@
+"use client";
+/* UPDATE INVENTORY — the physical count.
+ *
+ * The man counting the shelf knows one number: what is actually there. He
+ * should not have to work out whether that is 14 more or 9 fewer than the
+ * book and then post an IN or an OUT himself. He types the actual quantity;
+ * the difference and its direction are the system's job.
+ *
+ * Nothing new underneath: every line goes through khana_set_stock, the same
+ * correction the Products list already uses. It reads the live figure at the
+ * moment of saving, writes ONE ordinary IN or OUT movement for the gap
+ * ("correction: stock count …") and refuses anything below zero. So a count
+ * shows up in the item's history and the reports like any other movement, and
+ * a GRN booked while the count sheet was open is not overwritten blindly —
+ * the stock still ends on the counted figure.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ClipboardCheck, Loader2 } from "lucide-react";
+import Topbar from "@/components/Topbar";
+import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import { usePermissions } from "@/lib/usePermissions";
+
+type Item = { item_id: string; barcode: string; name: string; category: string | null; quantity: number };
+
+const n = (v: number) => Number(v || 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
+const signed = (v: number) => (v > 0 ? "+" : v < 0 ? "−" : "") + n(Math.abs(v));
+
+export default function Page() {
+  const { can } = usePermissions();
+  const canManage = can(["khana.manage"]);
+
+  const [items, setItems] = useState<Item[]>([]);
+  const [manual, setManual] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState("");
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState("All");
+  const [onlyChanged, setOnlyChanged] = useState(false);
+  /* What was typed, by item. A blank box means "not counted" — it is never
+     read as zero, or an untouched row would be wiped on save. */
+  const [actual, setActual] = useState<Record<string, string>>({});
+  const [rowErr, setRowErr] = useState<Record<string, string>>({});
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const boxes = useRef<Record<string, HTMLInputElement | null>>({});
+
+  const load = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase) { setLoading(false); return; }
+    setLoading(true); setErr("");
+    const [i, m] = await Promise.all([
+      supabase.from("v_khana_stock").select("item_id,barcode,name,category,quantity").order("name"),
+      supabase.from("v_warehouse_report").select("system_code,manual_code"),
+    ]);
+    if (i.error) setErr(i.error.message);
+    setItems(((i.data as Item[]) ?? []).map((x) => ({ ...x, quantity: Number(x.quantity) || 0 })));
+    const mm: Record<string, string> = {};
+    ((m.data as { system_code: string; manual_code: string | null }[]) ?? []).forEach((r) => {
+      if (r.manual_code) mm[String(r.system_code)] = r.manual_code;
+    });
+    setManual(mm);
+    setLoading(false);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  /* Difference for one row, or null when the box is blank or not a number. */
+  const diffOf = useCallback((i: Item): number | null => {
+    const raw = (actual[i.item_id] ?? "").trim();
+    if (raw === "") return null;
+    const v = Number(raw);
+    if (!Number.isFinite(v)) return null;
+    return v - i.quantity;
+  }, [actual]);
+
+  const changed = useMemo(
+    () => items.filter((i) => { const d = diffOf(i); return d !== null && d !== 0; }),
+    [items, diffOf]);
+  const plus = changed.reduce((s, i) => s + Math.max(diffOf(i)!, 0), 0);
+  const minus = changed.reduce((s, i) => s + Math.max(-diffOf(i)!, 0), 0);
+  const bad = changed.some((i) => Number(actual[i.item_id]) < 0);
+
+  const cats = useMemo(() => {
+    const c: Record<string, number> = {};
+    items.forEach((i) => { const k = i.category || "Other"; c[k] = (c[k] ?? 0) + 1; });
+    return Object.entries(c).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [items]);
+
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return items.filter((i) =>
+      (cat === "All" || (i.category || "Other") === cat) &&
+      (!onlyChanged || (actual[i.item_id] ?? "").trim() !== "") &&
+      (!t || i.name.toLowerCase().includes(t) || (i.barcode ?? "").toLowerCase().includes(t) ||
+        (manual[i.barcode] ?? "").toLowerCase().includes(t)));
+  }, [items, q, cat, onlyChanged, actual, manual]);
+
+  /* A scanner types the code then presses Enter: an exact code jumps straight
+     to that item's box; otherwise the first row of the filtered list. */
+  function jumpFromSearch() {
+    const t = q.trim().toLowerCase();
+    if (!t) return;
+    const hit = items.find((i) => (i.barcode ?? "").toLowerCase() === t || (manual[i.barcode] ?? "").toLowerCase() === t)
+      ?? shown[0];
+    if (hit) { boxes.current[hit.item_id]?.focus(); boxes.current[hit.item_id]?.select(); }
+  }
+  function nextBox(idx: number) {
+    const nx = shown[idx + 1];
+    if (nx) { boxes.current[nx.item_id]?.focus(); boxes.current[nx.item_id]?.select(); }
+  }
+
+  async function saveAll() {
+    if (!supabase || saving || changed.length === 0) return;
+    if (bad) { setErr("A quantity cannot be below zero — fix the rows marked in red."); return; }
+    setSaving(true); setErr(""); setDone("");
+    const reason = "stock count" + (note.trim() ? " — " + note.trim() : "");
+    const fails: Record<string, string> = {};
+    const cleared: string[] = [];
+    let ok = 0;
+    /* One at a time, on purpose: each line is its own movement, and a refusal
+       on one item must not take the rest of the count down with it. */
+    for (const i of changed) {
+      const { error } = await supabase.rpc("khana_set_stock", {
+        p_item_id: i.item_id, p_new_quantity: Number(actual[i.item_id]), p_reason: reason,
+      });
+      if (error) fails[i.item_id] = error.message;
+      else { ok += 1; cleared.push(i.item_id); }
+    }
+    /* Saved rows are emptied; refused rows keep what was typed, with the
+       reason beside them. */
+    setActual((a) => { const c = { ...a }; cleared.forEach((id) => delete c[id]); return c; });
+    setRowErr(fails);
+    const nFail = Object.keys(fails).length;
+    if (ok) setDone(`${ok} item${ok === 1 ? "" : "s"} updated.`);
+    if (nFail) setErr(`${nFail} item${nFail === 1 ? " was" : "s were"} not updated — see the rows below.`);
+    else setNote("");
+    setSaving(false);
+    load();
+  }
+
+  return (
+    <>
+      <Topbar title="Update inventory"
+        subtitle="Type what is actually on the shelf — the plus or minus is worked out for you" />
+
+      <div className="space-y-4 px-6 pb-28">
+        {err && <div className="rounded-xl2 border border-danger/30 bg-danger-soft px-4 py-3 text-[13px] text-ink">{err}</div>}
+        {done && <div className="rounded-xl2 border border-success/40 bg-success-soft px-4 py-3 text-[13px] text-ink">{done}</div>}
+        {!canManage && (
+          <div className="rounded-xl2 border border-line bg-panel px-4 py-3 text-[13px] text-ink/80">
+            You can see the stock here, but changing it needs the warehouse manage permission.
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input value={q} onChange={(e) => setQ(e.target.value)} autoFocus
+            onKeyDown={(e) => { if (e.key === "Enter") jumpFromSearch(); }}
+            placeholder="Scan or search item, barcode…"
+            className="w-full max-w-xs rounded-xl2 border border-line bg-surface px-3 py-2 text-[13px] outline-none focus:border-ink/30" />
+          {[["All", items.length] as [string, number], ...cats].map(([c, k]) => (
+            <button key={c} onClick={() => setCat(c)}
+              className={`rounded-full px-3 py-1.5 text-[12px] font-semibold ${cat === c ? "bg-ink text-white" : "border border-line text-ink/70 hover:bg-panel"}`}>
+              {c} <span className="opacity-60">{k}</span>
+            </button>
+          ))}
+          <label className="ml-auto flex items-center gap-1.5 text-[12px] text-ink/70">
+            <input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} />
+            Only counted
+          </label>
+        </div>
+
+        {loading ? (
+          <div className="flex items-center gap-2 p-10 text-[13px] text-muted"><Loader2 size={15} className="animate-spin" /> Loading stock…</div>
+        ) : shown.length === 0 ? (
+          <div className="rounded-card border border-line bg-surface p-10 text-center text-[13px] text-muted">Nothing matches.</div>
+        ) : (
+          <div className="overflow-hidden rounded-card border border-line bg-surface">
+            <div className="overflow-x-auto"><table className="w-full text-left text-[13px]">
+              <thead className="border-b border-line text-[11px] uppercase tracking-wide text-hint">
+                <tr>
+                  <th className="px-4 py-3">Barcode</th>
+                  <th className="px-4 py-3">Item</th>
+                  <th className="px-4 py-3">Category</th>
+                  <th className="px-4 py-3 text-right">In system</th>
+                  <th className="px-4 py-3 text-right">Actual quantity</th>
+                  <th className="px-4 py-3 text-right">Difference</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((i, idx) => {
+                  const d = diffOf(i);
+                  const neg = (actual[i.item_id] ?? "").trim() !== "" && Number(actual[i.item_id]) < 0;
+                  return (
+                    <tr key={i.item_id} className={`border-b border-line/60 last:border-0 ${d ? "bg-amber-soft/40" : ""}`}>
+                      <td className="px-4 py-2 tnum text-muted">{manual[i.barcode] || i.barcode}</td>
+                      <td className="px-4 py-2 font-semibold text-ink">
+                        {i.name}
+                        {rowErr[i.item_id] && <span className="block text-[11px] font-normal text-danger">{rowErr[i.item_id]}</span>}
+                      </td>
+                      <td className="px-4 py-2 text-ink/75">{i.category || "—"}</td>
+                      <td className="px-4 py-2 text-right tnum font-bold text-ink">{n(i.quantity)}</td>
+                      <td className="px-4 py-2 text-right">
+                        <input type="number" min={0} inputMode="decimal" disabled={!canManage || saving}
+                          ref={(el) => { boxes.current[i.item_id] = el; }}
+                          value={actual[i.item_id] ?? ""}
+                          onChange={(e) => setActual((a) => ({ ...a, [i.item_id]: e.target.value }))}
+                          onKeyDown={(e) => { if (e.key === "Enter") nextBox(idx); }}
+                          placeholder="—"
+                          className={`w-24 rounded-lg border px-2 py-1 text-right text-[13px] tnum outline-none focus:border-ink/40 disabled:bg-panel ${neg ? "border-danger" : "border-line"}`} />
+                      </td>
+                      <td className={`px-4 py-2 text-right tnum font-bold ${d == null || d === 0 ? "text-hint" : d > 0 ? "text-success" : "text-danger"}`}>
+                        {d == null ? "—" : d === 0 ? "0 · matches" : signed(d)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table></div>
+          </div>
+        )}
+      </div>
+
+      {/* Stays on screen while the list scrolls — forty rows down, the save
+          button must not be forty rows up. */}
+      {canManage && changed.length > 0 && (
+        <div className="sticky bottom-0 z-10 border-t border-line bg-surface/95 px-6 py-3 backdrop-blur">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-[13px] text-ink">
+              <b>{changed.length}</b> item{changed.length === 1 ? "" : "s"} to adjust
+              {plus > 0 && <span className="ml-2 font-bold text-success">+{n(plus)}</span>}
+              {minus > 0 && <span className="ml-2 font-bold text-danger">−{n(minus)}</span>}
+            </span>
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)"
+              className="min-w-0 flex-1 rounded-xl2 border border-line bg-surface px-3 py-2 text-[13px] outline-none focus:border-ink/30" />
+            <button onClick={() => { setActual({}); setRowErr({}); }} disabled={saving}
+              className="rounded-full border border-line px-4 py-2 text-[12px] font-semibold text-ink/70 hover:bg-panel">Clear</button>
+            <button onClick={saveAll} disabled={saving || bad}
+              className="flex items-center gap-1.5 rounded-full bg-ink px-5 py-2.5 text-[13px] font-semibold text-white disabled:opacity-50">
+              {saving ? <Loader2 size={14} className="animate-spin" /> : <ClipboardCheck size={14} />}
+              {saving ? "Updating…" : "Update inventory"}
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
