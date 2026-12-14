@@ -1,4 +1,4 @@
-import { LayoutDashboard, ClipboardList, Truck, Wallet, CalendarCheck, Users, Undo2, AlertTriangle, PackageSearch, Gauge, PhoneCall, Headphones, Store, Upload, MessageCircle, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, ClipboardList, Truck, Wallet, CalendarCheck, Users, Undo2, AlertTriangle, PackageSearch, Gauge, PhoneCall, Headphones, Store, Upload, MessageCircle, BadgeCheck, type LucideIcon } from "lucide-react";
 import { requiredFor } from "@/lib/access";
 
 /* ONE LIST OF HUB PLACES, READ BY BOTH THE DESKTOP SIDEBAR AND THE PHONE BARS.
@@ -42,6 +42,11 @@ export const HUB_NAV: HubNavItem[] = [
   { label: "Finance", short: "Finance", href: "/online/finance", Icon: Wallet, children: [
       { label: "Settlements", href: "/online/finance", Icon: Wallet },
       { label: "Disputes", href: "/online/finance/disputes", Icon: AlertTriangle },
+      /* 6 Dec 2026 — the bot may never mark an order paid. A customer who says
+         they have paid files a claim; this is where it is confirmed against the
+         real bank account. Only hub.payments.approve opens it, so it is absent
+         from everyone else's menu. */
+      { label: "Payment Approvals", short: "Payments", href: "/online/payments", Icon: BadgeCheck },
   ] },
   /* K200 — Daraz. No API (it is paid), so it runs on uploaded Seller Center
      exports: orders and account statements. Kept apart from the Shopify pages
