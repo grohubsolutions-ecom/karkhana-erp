@@ -53,6 +53,8 @@
 //      "Assigned to agent" tab at once.
 //      8 Dec 2026 (owner): WhatsApp orders are booked as Payment pending (COD),
 //      never Paid — see createOrder.
+//      14 Dec 2026 (owner): a PAID order is never archived — Cancel tap or bot
+//      cancel on a paid order goes to an agent instead (isPaid).
 //      Website knowledge comes from wa-kb-sync ([FROM WEBSITE] entries).
 //   6. SELF-TEST: a POST with x-sync-key = SYNC_KEY runs the bot on made-up
 //      chats (reads the catalogue, changes nothing, sends nothing).
@@ -175,6 +177,10 @@ async function tagOrder(store: string, orderId: string, tag: string) {
 
 /* 1 Dec 2026: archive window 4h → 2h; older orders may still carry the 4h tag. */
 const NO_REPLY_TAGS = ["⏰ WA No Reply 2h", "⏰ WA No Reply 4h"];
+/* 14 Dec 2026 (owner): a PAID order is never archived by WhatsApp — not on a
+   Cancel tap, not by the bot. A person decides (refund / keep). */
+const PAID_STATES = new Set(["PAID", "PARTIALLY_PAID", "AUTHORIZED", "PARTIALLY_REFUNDED"]);
+const isPaid = (s: unknown) => PAID_STATES.has(String(s ?? "").toUpperCase());
 
 /* ── AI BOT ────────────────────────────────────────────────────────────────
    v2 (2 Dec 2026, owner: "the bot should handle all chats; what it cannot
@@ -193,7 +199,7 @@ const NO_REPLY_TAGS = ["⏰ WA No Reply 2h", "⏰ WA No Reply 4h"];
      team silence, unless it is still waiting in Assigned to agent.
    - if the AI fails, the customer still gets a holding line and the chat goes
      to Assigned to agent.
-   ───────────────────────────────────────────────────────────────────────── */
+   ─────────────────────────────────────────────────────────────────────── */
 declare const EdgeRuntime: { waitUntil: (p: Promise<unknown>) => void };
 const BOT_NAME = "AI Bot";
 const HOLDING = "Shukriya, main ye apni team ko forward kar raha hoon, thori der mein aap ko reply mil jayega.";
@@ -459,8 +465,9 @@ async function runTool(name: string, input: Record<string, any>, ctx: { phone: s
 
     if (name === "cancel_order") {
       if (!notDispatched(o)) return `NOT DONE: ${o.order_number} is already dispatched (or cancelled). It cannot be stopped from here.`;
-      const live = (await shopify(o.store_code, `query($id: ID!) { order(id: $id) { closed displayFulfillmentStatus cancelledAt } }`, { id }))?.order;
+      const live = (await shopify(o.store_code, `query($id: ID!) { order(id: $id) { closed displayFulfillmentStatus displayFinancialStatus cancelledAt } }`, { id }))?.order;
       if (!live || live.cancelledAt || live.displayFulfillmentStatus !== "UNFULFILLED") return `NOT DONE: ${o.order_number} is already being dispatched.`;
+      if (isPaid(live.displayFinancialStatus)) return `NOT DONE: ${o.order_number} is already PAID, so it is not cancelled from chat. Hand off to the team (reason: paid order cancel request) so a person handles the refund or keeps the order.`;
       await addTags(o.store_code, o.shopify_order_id, [TAG.cancel]);
       if (!live.closed) {
         const r = await shopify(o.store_code, `mutation($input: OrderCloseInput!) { orderClose(input: $input) { userErrors { message } } }`, { input: { id } });
@@ -1054,8 +1061,17 @@ Write the store's next WhatsApp message to this customer. Use tools if they help
 async function followAnswer(store: string, orderId: string, decision: "confirm" | "cancel", phone: string) {
   const id = gid(orderId);
   const live = (await shopify(store,
-    `query($id: ID!) { order(id: $id) { name closed cancelledAt displayFulfillmentStatus } }`, { id }))?.order;
+    `query($id: ID!) { order(id: $id) { name closed cancelledAt displayFulfillmentStatus displayFinancialStatus } }`, { id }))?.order;
   if (!live || live.cancelledAt || live.displayFulfillmentStatus !== "UNFULFILLED") return;
+  if (decision === "cancel" && isPaid(live.displayFinancialStatus)) {
+    // paid order: never archive; the team decides
+    await db.from("online_wa_events").insert({
+      store_code: store, kind: "bot", shopify_order_id: orderId, order_name: live.name, phone, status: "paid_cancel_request",
+      dedupe_key: `paid_cancel:${orderId}:${Date.now()}`, body: "Customer tapped Cancel on a PAID order: not archived, sent to an agent",
+    });
+    await handOff(phone, `PAID order ${live.name}: customer tapped Cancel. Not archived. Decide refund or keep.`).catch(() => null);
+    return;
+  }
   if (decision === "cancel" && !live.closed) {
     const r = await shopify(store, `mutation($input: OrderCloseInput!) { orderClose(input: $input) { userErrors { message } } }`, { input: { id } });
     const ue = r?.orderClose?.userErrors ?? [];
