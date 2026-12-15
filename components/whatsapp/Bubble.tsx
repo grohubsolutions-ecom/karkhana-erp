@@ -5,7 +5,7 @@
    it answers, its reaction, its time and its ticks. */
 
 import { memo, useEffect, useState } from "react";
-import { FileText, MapPin, Reply, Copy, Download, Bot, AlertCircle, Loader2, X, Trash2, Phone } from "lucide-react";
+import { FileText, MapPin, Reply, Forward, Copy, Download, Bot, AlertCircle, Loader2, X, Trash2, Phone } from "lucide-react";
 import { type Msg, Ticks, bubbleTime, mediaUrl, RichText, copyText, downloadMedia } from "./waShared";
 
 function useMedia(path: string | null) {
@@ -21,6 +21,14 @@ function useMedia(path: string | null) {
 function Media({ m }: { m: Msg }) {
   const url = useMedia(m.media_path);
   const [big, setBig] = useState(false);
+  /* 15 Dec 2026: Esc closes the open photo and stops there. It used to carry
+     on to the inbox's own Esc, which closed the whole chat as well. */
+  useEffect(() => {
+    if (!big) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); setBig(false); } };
+    window.addEventListener("keydown", k, true);
+    return () => window.removeEventListener("keydown", k, true);
+  }, [big]);
   if (!m.media_path) {
     return <div className="flex items-center gap-2 px-1 py-2 text-[13px] wa-sub"><AlertCircle size={15} /> {m.kind === "audio" ? "Voice message" : "Media"} not available</div>;
   }
@@ -94,6 +102,8 @@ type Props = {
   reaction?: string | null;
   onReply?: (m: Msg) => void;
   onJump?: (waId: string) => void;
+  /** 15 Dec 2026: send this message on to another chat */
+  onForward?: (m: Msg) => void;
   /** H334: delete for us (hidden from the inbox) */
   onDelete?: (m: Msg) => void;
   /** 30 Nov 2026: emoji reaction on a customer's message ("" removes it) */
@@ -102,7 +112,7 @@ type Props = {
 
 const REACT = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
-function BubbleInner({ m, tail, quoted, reaction, onReply, onJump, onDelete, onReact }: Props) {
+function BubbleInner({ m, tail, quoted, reaction, onReply, onJump, onForward, onDelete, onReact }: Props) {
   const out = m.dir === "out";
   const status = m.pending ? "pending" : m.status;
   const media = ["image", "sticker", "audio", "video", "document"].includes(m.kind);
@@ -129,6 +139,12 @@ function BubbleInner({ m, tail, quoted, reaction, onReply, onJump, onDelete, onR
               <button type="button" onClick={(e) => { e.stopPropagation(); setActs(false); onReply(m); }} aria-label="Reply" title="Reply"
                 className="wa-nano wa-press flex h-7 w-7 items-center justify-center rounded-full">
                 <Reply size={13} />
+              </button>
+            )}
+            {onForward && !m.pending && m.id > 0 && m.kind !== "unsupported" && (text || m.media_path) && (
+              <button type="button" onClick={(e) => { e.stopPropagation(); setActs(false); onForward(m); }} aria-label="Forward" title="Forward"
+                className="wa-nano wa-press flex h-7 w-7 items-center justify-center rounded-full">
+                <Forward size={13} />
               </button>
             )}
             {text && (

@@ -18,6 +18,7 @@
 //   contact   { phone, name, number, org? }  a contact card they can save in one tap
 //   buttons   { phone, text, buttons[1-3], footer? }   up to 3 tap-to-answer buttons
 //   link      { phone, text, label, url, footer? }    one button that opens a link
+//   forward   { phone, message_id }   send a message already in the inbox on to another chat (15 Dec 2026)
 //   profiles                          each store's real sending number, name, quality and public profile (from Meta)
 //   profile_update { store, about?, description?, email?, address?, websites? }   needs hub.whatsapp.admin
 //
@@ -74,6 +75,19 @@ function b64ToBytes(b64: string) {
   const out = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
   return out;
+}
+
+/* Hand a file to Meta under the number that will send it; a media id only
+   works for the number it was uploaded to. */
+async function uploadToMeta(phoneId: string, bytes: Uint8Array, mime: string, filename: string): Promise<string> {
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", mime);
+  form.append("file", new Blob([bytes], { type: mime }), filename);
+  const up = await fetch(`${GRAPH}/${phoneId}/media`, { method: "POST", headers: { Authorization: `Bearer ${TOKEN()}` }, body: form });
+  const uj = await up.json().catch(() => ({}));
+  if (!up.ok || !uj.id) throw new Error(uj?.error?.message ?? "upload to WhatsApp failed");
+  return String(uj.id);
 }
 
 const mediaKind = (mime: string) =>
@@ -285,6 +299,67 @@ Deno.serve(async (req) => {
       return send("interactive", obj, { kind: "interactive", body: `${text}\n${url}`, buttons: [`🔗 ${label}`] });
     }
 
+    // ── forward a message from the inbox to this chat (15 Dec 2026) ──────
+    // The copy is rebuilt here from our own stored row, so the browser never
+    // re-uploads the file. WhatsApp's API has no "Forwarded" label for
+    // businesses; the customer sees an ordinary message from us.
+    if (action === "forward") {
+      if (!windowOpen) return json({ ok: false, error: "window_closed" }, 409);
+      const srcId = Number(body.message_id);
+      if (!Number.isFinite(srcId) || srcId <= 0) return json({ ok: false, error: "which message?" }, 400);
+      const { data: src } = await admin.from("online_wa_messages").select("*").eq("id", srcId).is("hidden_at", null).maybeSingle();
+      if (!src) return json({ ok: false, error: "that message is no longer in the inbox" }, 404);
+      const text = String(src.body ?? "").trim();
+
+      if (["image", "video", "audio", "document", "sticker"].includes(src.kind)) {
+        if (!src.media_path) return json({ ok: false, error: "this file was not stored, so it cannot be forwarded" }, 400);
+        const dl = await admin.storage.from("wa-media").download(src.media_path);
+        if (dl.error || !dl.data) throw new Error("could not read the stored file");
+        const bytes = new Uint8Array(await dl.data.arrayBuffer());
+        if (!bytes.length) return json({ ok: false, error: "the stored file is empty" }, 400);
+        const mime = String(src.media_mime || dl.data.type || "application/octet-stream").split(";")[0].trim();
+        const filename = String(src.media_name || src.media_path.split("/").pop() || "file").slice(0, 120);
+        const kind = src.kind === "sticker" ? "sticker" : mediaKind(mime);
+        const mediaId = await uploadToMeta(phoneId, bytes, mime, filename);
+        const obj: Record<string, unknown> = { id: mediaId };
+        const caption = kind === "audio" || kind === "sticker" ? "" : text.slice(0, 1024);
+        if (caption) obj.caption = caption;
+        if (kind === "document") obj.filename = filename;
+        const r = await meta(`${phoneId}/messages`, { messaging_product: "whatsapp", recipient_type: "individual", to: phone, type: kind, [kind]: obj });
+        /* the file is already in wa-media; the new row points at the same object */
+        const row = await record({ kind: src.kind, body: caption || null, media_path: src.media_path, media_mime: src.media_mime, media_name: src.media_name, wa_id: r?.messages?.[0]?.id ?? null });
+        return json({ ok: true, message: row });
+      }
+
+      if (src.kind === "location") {
+        const parts = text.split(" · ");
+        const m = (parts.pop() ?? "").match(/^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/);
+        if (!m) return json({ ok: false, error: "this location has no coordinates" }, 400);
+        const obj: Record<string, unknown> = { latitude: Number(m[1]), longitude: Number(m[2]) };
+        if (parts[0]) obj.name = clip(parts[0], 100);
+        if (parts[1]) obj.address = clip(parts.slice(1).join(" · "), 300);
+        return send("location", obj, { kind: "location", body: text });
+      }
+
+      if (src.kind === "contacts") {
+        const lines = text.split("\n").map((l: string) => l.trim()).filter(Boolean);
+        const name = clip((lines[0] ?? "").replace(/^👤\s*/, ""), 100);
+        const num = cleanPhone(lines[1]);
+        if (!name || !num) return json({ ok: false, error: "this contact has no number to forward" }, 400);
+        const p = name.split(/\s+/);
+        const c = {
+          name: { formatted_name: name, first_name: p[0], ...(p.length > 1 ? { last_name: p.slice(1).join(" ") } : {}) },
+          phones: [{ phone: "+" + num, type: "WORK", wa_id: num }],
+        };
+        return send("contacts", [c] as unknown as Record<string, unknown>, { kind: "contacts", body: text });
+      }
+
+      if (src.kind === "reaction" || src.kind === "unsupported" || !text) return json({ ok: false, error: "this kind of message cannot be forwarded" }, 400);
+      /* text, and the wording of a template / button message */
+      const out = text.slice(0, 4096);
+      return send("text", { body: out, preview_url: /https?:\/\//.test(out) }, { kind: "text", body: out });
+    }
+
     // ── free text ────────────────────────────────────────────────────────
     if (action === "text") {
       const text = String(body.text ?? "").trim();
@@ -339,16 +414,10 @@ Deno.serve(async (req) => {
       if (bytes.length > 16 * 1024 * 1024) return json({ ok: false, error: "file is larger than 16 MB" }, 400);
       const kind = mediaKind(mime);
 
-      const form = new FormData();
-      form.append("messaging_product", "whatsapp");
-      form.append("type", mime);
-      form.append("file", new Blob([bytes], { type: mime }), filename);
-      const up = await fetch(`${GRAPH}/${phoneId}/media`, { method: "POST", headers: { Authorization: `Bearer ${TOKEN()}` }, body: form });
-      const uj = await up.json().catch(() => ({}));
-      if (!up.ok || !uj.id) throw new Error(uj?.error?.message ?? "upload to WhatsApp failed");
+      const mediaId = await uploadToMeta(phoneId, bytes, mime, filename);
 
       const caption = String(body.caption ?? "").trim();
-      const obj: Record<string, unknown> = { id: uj.id };
+      const obj: Record<string, unknown> = { id: mediaId };
       if (caption && kind !== "audio") obj.caption = caption;
       if (kind === "document") obj.filename = filename;
       const r = await meta(`${phoneId}/messages`, { messaging_product: "whatsapp", recipient_type: "individual", to: phone, type: kind, [kind]: obj });
