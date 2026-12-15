@@ -2,14 +2,19 @@
 
 /* THE ATTACH MENU (30 Nov 2026) — WhatsApp's own paperclip sheet:
  *
- *   Document · Photos & videos · Camera · Location · Contact
- *   Ask location · Buttons · Link
+ *   Document · Photos & videos · Camera · Location · Current location
+ *   Contact · Ask location · Buttons · Link
  *
  * The first three hand a file to the composer (it previews it and takes a
  * caption). The rest are small forms that send straight away through
  * wa-send, the same as everything else — the Meta token never reaches the
  * browser. Everything here is something Meta's WhatsApp Business API lets a
  * business send; polls, stories and "view once" are not, so they are not here.
+ *
+ * 15 Dec 2026: "Current location" — one tile that reads this device's GPS
+ * straight away and opens the pin ready to send. It never sends by itself:
+ * the sender sees the pin, how accurate it is and a map link first, because a
+ * laptop without GPS can be a long way off and a phone may be at home.
  */
 
 import { useState } from "react";
@@ -18,11 +23,12 @@ import { type Chat, type Msg, waSend } from "./waShared";
 
 type Kind = "location" | "contact" | "ask" | "buttons" | "link";
 
-const TILES: { k: "doc" | "media" | "camera" | Kind; label: string; Icon: typeof FileText; tone: string }[] = [
+const TILES: { k: "doc" | "media" | "camera" | "here" | Kind; label: string; Icon: typeof FileText; tone: string }[] = [
   { k: "doc", label: "Document", Icon: FileText, tone: "#7f66ff" },
   { k: "media", label: "Photos & videos", Icon: ImageIcon, tone: "#007bfc" },
   { k: "camera", label: "Camera", Icon: Camera, tone: "#ff2e74" },
   { k: "location", label: "Location", Icon: MapPin, tone: "#1fa855" },
+  { k: "here", label: "Current location", Icon: LocateFixed, tone: "#12b76a" },
   { k: "contact", label: "Contact", Icon: UserRound, tone: "#009de2" },
   { k: "ask", label: "Ask location", Icon: Navigation, tone: "#ffbc38" },
   { k: "buttons", label: "Buttons", Icon: ListChecks, tone: "#02a698" },
@@ -58,9 +64,9 @@ export default function AttachSheet({ chat, onPick, onSent, onClose, onError }: 
     if (!navigator.geolocation) { onError("This browser cannot read your location"); return; }
     setBusy(true);
     navigator.geolocation.getCurrentPosition(
-      (p) => { setBusy(false); setV((o) => ({ ...o, lat: p.coords.latitude.toFixed(6), lng: p.coords.longitude.toFixed(6) })); },
+      (p) => { setBusy(false); setV((o) => ({ ...o, pin: "", lat: p.coords.latitude.toFixed(6), lng: p.coords.longitude.toFixed(6), acc: String(Math.round(p.coords.accuracy)) })); },
       () => { setBusy(false); onError("Location blocked — allow it for this site, or type the coordinates"); },
-      { enableHighAccuracy: true, timeout: 10000 },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
     );
   }
 
@@ -69,6 +75,7 @@ export default function AttachSheet({ chat, onPick, onSent, onClose, onError }: 
       /* Paste a Google Maps link or "31.52, 74.35" into one box — easier than two. */
       const m = (v.pin ?? "").match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
       const lat = v.lat || m?.[1], lng = v.lng || m?.[2];
+      if (!lat || !lng) { onError("No location yet — allow location for this site, or paste the coordinates"); return; }
       return go({ action: "location", latitude: Number(lat), longitude: Number(lng), name: v.name, address: v.address });
     }
     if (form === "contact") return go({ action: "contact", name: v.cname, number: v.cnum, org: v.org });
@@ -85,7 +92,7 @@ export default function AttachSheet({ chat, onPick, onSent, onClose, onError }: 
           <div className="grid grid-cols-4 gap-y-3 p-4">
             {TILES.map(({ k, label, Icon, tone }, i) => (
               <button key={k} type="button" style={{ animationDelay: `${i * 18}ms` }}
-                onClick={() => { if (k === "doc" || k === "media" || k === "camera") { onPick(k); onClose(); } else { setV(k === "ask" ? { ask: "Please share your location so the rider can find you." } : {}); setForm(k); } }}
+                onClick={() => { if (k === "doc" || k === "media" || k === "camera") { onPick(k); onClose(); } else if (k === "here") { setV({}); setForm("location"); here(); } else { setV(k === "ask" ? { ask: "Please share your location so the rider can find you." } : {}); setForm(k); } }}
                 className="wa-pop wa-press flex flex-col items-center gap-1.5 rounded-xl p-1 text-center">
                 <span className="flex h-[52px] w-[52px] items-center justify-center rounded-full text-white shadow-sm" style={{ background: tone }}>
                   <Icon size={22} />
@@ -106,10 +113,21 @@ export default function AttachSheet({ chat, onPick, onSent, onClose, onError }: 
 
             {form === "location" && (<>
               <button type="button" onClick={here} className="wa-press flex w-full items-center gap-2 rounded-lg bg-[#1fa855]/10 px-3 py-2 text-[13.5px] font-medium text-[#008069] dark:text-[#06cf9c]">
-                <LocateFixed size={16} /> Use where I am now
+                {busy && !v.lat ? <Loader2 size={16} className="animate-spin" /> : <LocateFixed size={16} />} {busy && !v.lat ? "Finding where you are…" : v.lat ? "Refresh my location" : "Use where I am now"}
               </button>
               {v.lat
-                ? <div className="text-[12.5px] wa-sub">Pin: {v.lat}, {v.lng}</div>
+                ? (<>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] wa-sub">
+                    <span>Pin: {v.lat}, {v.lng}{v.acc ? ` · within about ${v.acc} m` : ""}</span>
+                    <a href={`https://maps.google.com/?q=${v.lat},${v.lng}`} target="_blank" rel="noreferrer" className="font-medium text-[#008069] hover:underline dark:text-[#06cf9c]">Check on map</a>
+                    <button type="button" onClick={() => setV((o) => ({ ...o, lat: "", lng: "", acc: "" }))} className="font-medium text-[#008069] hover:underline dark:text-[#06cf9c]">Change</button>
+                  </div>
+                  {Number(v.acc) > 300 && (
+                    <p className="rounded-lg bg-[#ffbc38]/15 px-3 py-2 text-[12px] text-[#9a6700] dark:text-[#ffd479]">
+                      This device only knows roughly where it is. Check the pin on the map before sending, or use a phone.
+                    </p>
+                  )}
+                </>)
                 : <input className={field} placeholder="or paste a Google Maps link / 31.5204, 74.3587" value={v.pin ?? ""} onChange={set("pin")} />}
               <input className={field} placeholder="Name (e.g. TopShop Gulberg)" value={v.name ?? ""} onChange={set("name")} />
               <input className={field} placeholder="Address (optional)" value={v.address ?? ""} onChange={set("address")} />
