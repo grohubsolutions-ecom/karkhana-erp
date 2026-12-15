@@ -35,6 +35,7 @@ import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { useConfirm } from "@/components/ConfirmDialog";
 import VoiceRecorder from "@/components/whatsapp/VoiceRecorder";
 import AttachSheet from "@/components/whatsapp/AttachSheet";
+import ForwardSheet from "@/components/whatsapp/ForwardSheet";
 import PushToggle from "@/components/PushToggle";
 import { usePermissions } from "@/lib/usePermissions";
 import {
@@ -782,6 +783,8 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
   const [menu, setMenu] = useState(false);
   /* 30 Nov 2026: search inside this chat, as WhatsApp's chat menu has. */
   const [find, setFind] = useState<string | null>(null);
+  /* 15 Dec 2026: the message being forwarded to other chats */
+  const [fwd, setFwd] = useState<Msg | null>(null);
   const confirm = useConfirm();
   const open = windowOpen(chat);
 
@@ -1033,6 +1036,7 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
                   reaction={m.wa_id ? reactions.get(m.wa_id) ?? null : null}
                   onReply={canReply && open ? setReplyTo : undefined}
                   onReact={canReply && open ? react : undefined}
+                  onForward={canReply ? setFwd : undefined}
                   onDelete={canReply ? deleteMsg : undefined}
                   onJump={jump} />
               </div>
@@ -1051,6 +1055,8 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
           </button>
         )}
       </div>
+
+      {fwd && <ForwardSheet msg={fwd} onClose={() => setFwd(null)} onDone={(t) => { setFwd(null); flash(t); }} />}
 
       {/* composer */}
       {!canReply ? (
