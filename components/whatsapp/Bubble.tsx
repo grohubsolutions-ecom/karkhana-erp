@@ -21,6 +21,14 @@ function useMedia(path: string | null) {
 function Media({ m }: { m: Msg }) {
   const url = useMedia(m.media_path);
   const [big, setBig] = useState(false);
+  /* 15 Dec 2026: Esc closes the open photo and stops there. It used to carry
+     on to the inbox's own Esc, which closed the whole chat as well. */
+  useEffect(() => {
+    if (!big) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); setBig(false); } };
+    window.addEventListener("keydown", k, true);
+    return () => window.removeEventListener("keydown", k, true);
+  }, [big]);
   if (!m.media_path) {
     return <div className="flex items-center gap-2 px-1 py-2 text-[13px] wa-sub"><AlertCircle size={15} /> {m.kind === "audio" ? "Voice message" : "Media"} not available</div>;
   }
