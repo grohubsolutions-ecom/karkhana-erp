@@ -2,8 +2,8 @@
 
 /* THE ATTACH MENU (30 Nov 2026) — WhatsApp's own paperclip sheet:
  *
- *   Document · Photos & videos · Camera · Location · Current location
- *   Contact · Ask location · Buttons · Link
+ *   Document · Photos & videos · Camera · Location · Contact
+ *   Ask location · Buttons · Link
  *
  * The first three hand a file to the composer (it previews it and takes a
  * caption). The rest are small forms that send straight away through
@@ -11,10 +11,10 @@
  * browser. Everything here is something Meta's WhatsApp Business API lets a
  * business send; polls, stories and "view once" are not, so they are not here.
  *
- * 15 Dec 2026: "Current location" — one tile that reads this device's GPS
- * straight away and opens the pin ready to send. It never sends by itself:
- * the sender sees the pin, how accurate it is and a map link first, because a
- * laptop without GPS can be a long way off and a phone may be at home.
+ * 15 Dec 2026: "Use where I am now" inside Location shows how accurate the
+ * pin is and a map link before sending, because a laptop without GPS can be
+ * a long way off. (A separate "Current location" tile was tried and removed
+ * the same day — two location tiles was one too many.)
  */
 
 import { useState } from "react";
@@ -23,12 +23,11 @@ import { type Chat, type Msg, waSend } from "./waShared";
 
 type Kind = "location" | "contact" | "ask" | "buttons" | "link";
 
-const TILES: { k: "doc" | "media" | "camera" | "here" | Kind; label: string; Icon: typeof FileText; tone: string }[] = [
+const TILES: { k: "doc" | "media" | "camera" | Kind; label: string; Icon: typeof FileText; tone: string }[] = [
   { k: "doc", label: "Document", Icon: FileText, tone: "#7f66ff" },
   { k: "media", label: "Photos & videos", Icon: ImageIcon, tone: "#007bfc" },
   { k: "camera", label: "Camera", Icon: Camera, tone: "#ff2e74" },
   { k: "location", label: "Location", Icon: MapPin, tone: "#1fa855" },
-  { k: "here", label: "Current location", Icon: LocateFixed, tone: "#12b76a" },
   { k: "contact", label: "Contact", Icon: UserRound, tone: "#009de2" },
   { k: "ask", label: "Ask location", Icon: Navigation, tone: "#ffbc38" },
   { k: "buttons", label: "Buttons", Icon: ListChecks, tone: "#02a698" },
@@ -92,7 +91,7 @@ export default function AttachSheet({ chat, onPick, onSent, onClose, onError }: 
           <div className="grid grid-cols-4 gap-y-3 p-4">
             {TILES.map(({ k, label, Icon, tone }, i) => (
               <button key={k} type="button" style={{ animationDelay: `${i * 18}ms` }}
-                onClick={() => { if (k === "doc" || k === "media" || k === "camera") { onPick(k); onClose(); } else if (k === "here") { setV({}); setForm("location"); here(); } else { setV(k === "ask" ? { ask: "Please share your location so the rider can find you." } : {}); setForm(k); } }}
+                onClick={() => { if (k === "doc" || k === "media" || k === "camera") { onPick(k); onClose(); } else { setV(k === "ask" ? { ask: "Please share your location so the rider can find you." } : {}); setForm(k); } }}
                 className="wa-pop wa-press flex flex-col items-center gap-1.5 rounded-xl p-1 text-center">
                 <span className="flex h-[52px] w-[52px] items-center justify-center rounded-full text-white shadow-sm" style={{ background: tone }}>
                   <Icon size={22} />
