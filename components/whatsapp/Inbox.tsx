@@ -90,10 +90,15 @@ function ackOnly(c: Chat) {
    (online_wa_bot_lessons -> wa-learn). */
 const needsTeam = (c: Chat) => !!(c as Chat & { needs_team?: boolean | null }).needs_team;
 
-const waiting = (c: Chat) => c.last_dir === "in" && windowLeft(c) > 0 && !c.archived && !ackOnly(c);
+/* CHAT ENDED (17 Dec 2026, owner): when the customer closes the chat ("ok", "thanks",
+   "Allah hafiz", a sticker ...) the database sets ended_at. Such a chat is not waiting
+   on us: no timer, not in "Reply soon", no red-zone alert. */
+const chatEnded = (c: Chat) => !!(c as Chat & { ended_at?: string | null }).ended_at;
+
+const waiting = (c: Chat) => c.last_dir === "in" && windowLeft(c) > 0 && !c.archived && !ackOnly(c) && !chatEnded(c);
 function WindowPill({ c }: { c: Chat }) {
   const left = windowLeft(c);
-  if (!c.last_in_at || ackOnly(c)) return null;
+  if (!c.last_in_at || ackOnly(c) || chatEnded(c)) return null;
   const t = windowTone(left);
   return (
     <span title={left > 0 ? `${hoursLeftLabel(left)} to reply freely — after that only a template` : "24-hour window closed — only a template can restart this chat"}
