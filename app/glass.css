@@ -190,8 +190,4 @@ html.dark .me-tab-on {
   -webkit-backdrop-filter: blur(18px) saturate(1.6);
   backdrop-filter: blur(18px) saturate(1.6);
 }
-/* the WhatsApp inbox inside the portal: its filter dock floats above the
-   portal's bottom bar, not the Hub's */
-.me-app .wa-embedded .wa-dock { bottom: calc(82px + env(safe-area-inset-bottom)) !important; }
-@media (min-width: 768px) { .me-app .wa-embedded .wa-dock { bottom: auto; } }
 @media (prefers-reduced-motion: reduce) { .me-tab-on { animation: none; } }
