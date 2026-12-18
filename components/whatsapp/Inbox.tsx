@@ -55,7 +55,7 @@ type Filter = "all" | "unread" | "expiring" | "LM" | "TS" | "archived";
    exactly those chats, and Show all goes back. */
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" }, { key: "unread", label: "Unread" },
-  { key: "LM", label: "Little Minors" }, { key: "TS", label: "TopShop" }, { key: "archived", label: "Archived" },
+  { key: "LM", label: "LM" }, { key: "TS", label: "TS" }, { key: "archived", label: "Archived" },
 ];
 
 /* ── THE 24-HOUR WINDOW, ON EVERY CHAT (30 Nov 2026) ─────────────────────
@@ -521,6 +521,22 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
                 className="w-full bg-transparent py-2 text-[14px] outline-none placeholder:text-[var(--wa-sub)]" />
               {q && <button type="button" onClick={() => setQ("")} aria-label="Clear"><X size={15} className="wa-sub" /></button>}
             </div>
+            {/* FILTER CHIPS UNDER THE SEARCH (18 Dec 2026, owner) — laid out like WhatsApp's
+                own: All / Unread n / LM / TS / Archived. They stay pinned with the search
+                on a phone. (Replaces the bottom glass dock of 30 Nov 2026.) */}
+            <nav aria-label="Chat filters" className="mt-2 flex items-center gap-2 overflow-x-auto [scrollbar-width:none]">
+              {FILTERS.map((f) => {
+                const on = filter === f.key;
+                const n = f.key === "unread" ? counts.unread : f.key === "archived" ? counts.archived : 0;
+                return (
+                  <button key={f.key} type="button" onClick={() => setFilter(f.key)} aria-pressed={on}
+                    className={`wa-chip wa-nano wa-press flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3.5 text-[13.5px] font-medium ${on ? "wa-chip-on" : ""}`}>
+                    {f.label}
+                    {n > 0 && <span className={f.key === "unread" && !on ? "text-[#1fa855] dark:text-[#06cf9c]" : ""}>{n}</span>}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
 
           {(danger.length > 0 || filter === "expiring") && (
@@ -552,25 +568,6 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
             )}
           </div>
 
-          {/* THE FILTERS LIVE AT THE BOTTOM (30 Nov 2026) — where the thumb is,
-              as WhatsApp's own tabs are. Small glass pills with counts. On a
-              phone the bar floats just above the Hub tab bar; on a computer it
-              closes the bottom of the chat column. */}
-          <nav aria-label="Chat filters" className="wa-dock sticky bottom-[calc(76px+env(safe-area-inset-bottom))] z-20 shrink-0 px-2 py-1.5 md:static md:bottom-auto md:px-3 md:py-2">
-            <div className="wa-dock-in flex items-center gap-1 overflow-x-auto rounded-full p-1 [scrollbar-width:none]">
-              {FILTERS.map((f) => {
-                const on = filter === f.key;
-                const n = f.key === "unread" ? counts.unread : f.key === "archived" ? counts.archived : 0;
-                return (
-                  <button key={f.key} type="button" onClick={() => setFilter(f.key)} aria-pressed={on}
-                    className={`wa-nano wa-press flex h-8 shrink-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium transition-colors ${on ? "wa-dock-on" : "wa-sub hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"}`}>
-                    {f.key === "LM" ? "LM" : f.key === "TS" ? "TS" : f.label}
-                    {n > 0 && <span className={`min-w-[17px] rounded-full px-1 text-center text-[10px] font-bold leading-[17px] ${f.key === "unread" ? "bg-[#25d366] text-white dark:text-[#111b21]" : "bg-black/10 dark:bg-white/15"}`}>{n}</span>}
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
           {panel === "profile" && <ProfilePanel phone={isPhone} canAdmin={canAdmin} onClose={() => setPanel(null)} />}
           {panel === "settings" && <SettingsPanel phone={isPhone} s={settings} set={setSettings} onClose={() => setPanel(null)} onProfile={() => setPanel("profile")} />}
           {panel === "new" && <NewChatPanel phone={isPhone} known={knownPhones} onStart={startChat} onClose={() => setPanel(null)} />}
