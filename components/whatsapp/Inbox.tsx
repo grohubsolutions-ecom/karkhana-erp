@@ -50,8 +50,11 @@ import { useWaSettings, useWaTheme, playPing, FONT_PX, type QuickReply } from "@
 import "@/app/online/whatsapp/wa.css";
 
 type Filter = "all" | "unread" | "expiring" | "LM" | "TS" | "archived";
+/* 18 Dec 2026, owner: no "Reply soon" tab. The red banner at the top ("N chats waiting
+   with under 5 hours left") is the only place for it; its Show button filters the list to
+   exactly those chats, and Show all goes back. */
 const FILTERS: { key: Filter; label: string }[] = [
-  { key: "all", label: "All" }, { key: "unread", label: "Unread" }, { key: "expiring", label: "Reply soon" },
+  { key: "all", label: "All" }, { key: "unread", label: "Unread" },
   { key: "LM", label: "Little Minors" }, { key: "TS", label: "TopShop" }, { key: "archived", label: "Archived" },
 ];
 
@@ -414,7 +417,7 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
     return pool.filter((c) => {
       if (filter === "archived" ? !c.archived : c.archived) return false;
       if (filter === "unread" && c.unread === 0) return false;
-      if (filter === "expiring" && !(waiting(c) && windowLeft(c) < 12 * H)) return false;
+      if (filter === "expiring" && !(waiting(c) && windowLeft(c) < 5 * H)) return false;
       if ((filter === "LM" || filter === "TS") && c.store_code !== filter) return false;
       if (!s) return true;
       return (c.name ?? "").toLowerCase().includes(s) || (c.order_name ?? "").toLowerCase().includes(s)
@@ -427,7 +430,6 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
   const counts = useMemo(() => ({
     unread: chats?.filter((c) => c.unread > 0 && !c.archived).length ?? 0,
     archived: chats?.filter((c) => c.archived).length ?? 0,
-    expiring: chats?.filter((c) => waiting(c) && windowLeft(c) < 12 * H).length ?? 0,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [chats, nowTick]);
 
@@ -521,12 +523,12 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
             </div>
           </div>
 
-          {danger.length > 0 && filter !== "expiring" && (
-            <button type="button" onClick={() => setFilter("expiring")}
+          {(danger.length > 0 || filter === "expiring") && (
+            <button type="button" onClick={() => setFilter(filter === "expiring" ? "all" : "expiring")}
               className="wa-danger mx-3 mb-2 flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left text-[12.5px]">
               <Clock size={15} className="shrink-0" />
               <span className="min-w-0 flex-1"><b>{danger.length} chat{danger.length > 1 ? "s" : ""}</b> waiting with under 5 hours left — reply before Meta closes {danger.length > 1 ? "them" : "it"}.</span>
-              <span className="shrink-0 font-semibold underline">Show</span>
+              <span className="shrink-0 font-semibold underline">{filter === "expiring" ? "Show all" : "Show"}</span>
             </button>
           )}
           <div className="wa-list min-h-0 flex-1">
@@ -558,12 +560,12 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
             <div className="wa-dock-in flex items-center gap-1 overflow-x-auto rounded-full p-1 [scrollbar-width:none]">
               {FILTERS.map((f) => {
                 const on = filter === f.key;
-                const n = f.key === "unread" ? counts.unread : f.key === "archived" ? counts.archived : f.key === "expiring" ? counts.expiring : 0;
+                const n = f.key === "unread" ? counts.unread : f.key === "archived" ? counts.archived : 0;
                 return (
                   <button key={f.key} type="button" onClick={() => setFilter(f.key)} aria-pressed={on}
                     className={`wa-nano wa-press flex h-8 shrink-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium transition-colors ${on ? "wa-dock-on" : "wa-sub hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"}`}>
                     {f.key === "LM" ? "LM" : f.key === "TS" ? "TS" : f.label}
-                    {n > 0 && <span className={`min-w-[17px] rounded-full px-1 text-center text-[10px] font-bold leading-[17px] ${f.key === "unread" ? "bg-[#25d366] text-white dark:text-[#111b21]" : f.key === "expiring" ? (danger.length ? "bg-[#ea0038] text-white" : "bg-[#f59e0b] text-white") : "bg-black/10 dark:bg-white/15"}`}>{n}</span>}
+                    {n > 0 && <span className={`min-w-[17px] rounded-full px-1 text-center text-[10px] font-bold leading-[17px] ${f.key === "unread" ? "bg-[#25d366] text-white dark:text-[#111b21]" : "bg-black/10 dark:bg-white/15"}`}>{n}</span>}
                   </button>
                 );
               })}
