@@ -42,6 +42,7 @@ import {
   windowOpen, windowLeft, hoursLeftLabel, waSend, fileToBase64,
 } from "@/components/whatsapp/waShared";
 import { Bubble } from "@/components/whatsapp/Bubble";
+import ForwardSheet, { forwardable } from "@/components/whatsapp/ForwardSheet";
 import TemplatePicker from "@/components/whatsapp/TemplatePicker";
 import CustomerPanel, { type CustOrder } from "@/components/whatsapp/CustomerPanel";
 import { ProfilePanel, SettingsPanel, NewChatPanel, CallSheet, WALLS } from "@/components/whatsapp/SidePanels";
@@ -595,6 +596,8 @@ export default function WhatsAppInbox({ embedded = false }: { embedded?: boolean
               onFlag={flag}
               setMsgs={setMsgs}
               flash={flash}
+              allChats={chats ?? []}
+              isPhone={isPhone}
             />
             {info && (
               <div className="absolute inset-0 z-10 md:static md:w-[340px] md:shrink-0 xl:w-[380px]">
@@ -771,14 +774,16 @@ const ChatRow = memo(function ChatRow({ c, on, onOpen, onFlag }: {
 });
 
 /* ── the open conversation ───────────────────────────────────────────── */
-function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, onBack, onInfo, onTemplate, onCall, plainWall, quick, enterSends, onOlder, onFlag, setMsgs, flash }: {
+function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, onBack, onInfo, onTemplate, onCall, plainWall, quick, enterSends, onOlder, onFlag, setMsgs, flash, allChats, isPhone }: {
   chat: Chat; msgs: Msg[] | null; hasMore: boolean; loading: boolean; unreadAtOpen: number; canReply: boolean;
   onBack: () => void; onInfo: () => void; onTemplate: () => void; onCall: () => void; plainWall: boolean; quick: QuickReply[]; enterSends: boolean; onOlder: () => Promise<void>;
   onFlag: (phone: string, p: { p_pinned?: boolean; p_archived?: boolean; p_unread?: boolean }) => void;
   setMsgs: React.Dispatch<React.SetStateAction<Record<string, Msg[]>>>;
   flash: (t: string) => void;
+  allChats: Chat[]; isPhone: boolean;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const [fwd, setFwd] = useState<Msg | null>(null);
   const atBottom = useRef(true);
   const [showDown, setShowDown] = useState(false);
   const [newBelow, setNewBelow] = useState(0);
@@ -942,7 +947,8 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
   };
 
   return (
-    <div className="wa-slide flex h-full min-w-0 flex-1 flex-col md:animate-none">
+    <div className="wa-slide relative flex h-full min-w-0 flex-1 flex-col md:animate-none">
+      {fwd && <ForwardSheet msg={fwd} chats={allChats} fromPhone={chat.phone} phone={isPhone} onClose={() => setFwd(null)} flash={flash} />}
       {/* header */}
       <header className="wa-panel-2 flex h-[59px] shrink-0 items-center gap-2 px-2 pt-[env(safe-area-inset-top)] md:gap-3 md:px-4 md:pt-0" style={{ boxSizing: "content-box" }}>
         <button type="button" onClick={onBack} className="wa-press rounded-full p-2 md:hidden" aria-label="Back"><ArrowLeft size={22} /></button>
@@ -1038,6 +1044,7 @@ function Conversation({ chat, msgs, hasMore, loading, unreadAtOpen, canReply, on
                   onReply={canReply && open ? setReplyTo : undefined}
                   onReact={canReply && open ? react : undefined}
                   onDelete={canReply ? deleteMsg : undefined}
+                  onForward={canReply && forwardable(m) ? setFwd : undefined}
                   onJump={jump} />
               </div>
             );

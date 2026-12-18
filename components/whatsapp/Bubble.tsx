@@ -5,7 +5,7 @@
    it answers, its reaction, its time and its ticks. */
 
 import { memo, useEffect, useState } from "react";
-import { FileText, MapPin, Reply, Copy, Download, Bot, AlertCircle, Loader2, X, Trash2, Phone } from "lucide-react";
+import { FileText, MapPin, Reply, Forward, Copy, Download, Bot, AlertCircle, Loader2, X, Trash2, Phone } from "lucide-react";
 import { type Msg, Ticks, bubbleTime, mediaUrl, RichText, copyText, downloadMedia } from "./waShared";
 
 function useMedia(path: string | null) {
@@ -98,11 +98,13 @@ type Props = {
   onDelete?: (m: Msg) => void;
   /** 30 Nov 2026: emoji reaction on a customer's message ("" removes it) */
   onReact?: (m: Msg, emoji: string) => void;
+  /** 18 Dec 2026: forward this message to other contacts */
+  onForward?: (m: Msg) => void;
 };
 
 const REACT = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
-function BubbleInner({ m, tail, quoted, reaction, onReply, onJump, onDelete, onReact }: Props) {
+function BubbleInner({ m, tail, quoted, reaction, onReply, onJump, onDelete, onReact, onForward }: Props) {
   const out = m.dir === "out";
   const status = m.pending ? "pending" : m.status;
   const media = ["image", "sticker", "audio", "video", "document"].includes(m.kind);
@@ -122,13 +124,24 @@ function BubbleInner({ m, tail, quoted, reaction, onReply, onJump, onDelete, onR
       data-wa={m.wa_id ?? undefined}>
       <div className="relative flex max-w-full flex-col items-stretch" style={{ alignItems: out ? "flex-end" : "flex-start" }}>
         <div className={`wa-bubble ${m.pending ? "" : "wa-pop"} ${reaction ? "mb-3" : ""}`}
-          onClick={(e) => { if ((e.target as HTMLElement).closest("a,button,audio,video")) return; setActs((v) => !v); }}>
+          onClick={(e) => { if ((e.target as HTMLElement).closest("a,button,audio,video")) return; setActs((v) => !v); }}
+          /* 18 Dec 2026, owner: double-click (double-tap) a message = reply to it */
+          onDoubleClick={(e) => {
+            if (!onReply || !m.wa_id || m.pending || (e.target as HTMLElement).closest("a,button,audio,video")) return;
+            e.preventDefault(); window.getSelection()?.removeAllRanges(); setActs(false); onReply(m);
+          }}>
           {/* reply / copy / download — tap on a phone, hover on a computer */}
           <div className={`wa-acts absolute ${acts && onReact && !out && m.wa_id ? "-bottom-4" : "-top-4"} ${out ? "right-1" : "left-1"} z-10 gap-1 ${acts ? "flex" : "hidden md:group-hover:flex"}`}>
             {onReply && m.wa_id && !m.pending && (
               <button type="button" onClick={(e) => { e.stopPropagation(); setActs(false); onReply(m); }} aria-label="Reply" title="Reply"
                 className="wa-nano wa-press flex h-7 w-7 items-center justify-center rounded-full">
                 <Reply size={13} />
+              </button>
+            )}
+            {onForward && (
+              <button type="button" onClick={(e) => { e.stopPropagation(); setActs(false); onForward(m); }} aria-label="Forward" title="Forward"
+                className="wa-nano wa-press flex h-7 w-7 items-center justify-center rounded-full">
+                <Forward size={13} />
               </button>
             )}
             {text && (
